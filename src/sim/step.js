@@ -1,0 +1,529 @@
+// 한 틱 진행. DOM·Canvas에 접근하지 않는다. 같은 입력열이면 항상 같은 결과.
+// 입력: { mx, my (-1|0|1), cx, cy (커서 월드 좌표), e, lmb, rmb (이번 틱에 눌림), uiBlock }
+import { HOLE, inBounds, isFloor, cellOf } from './grid.js';
+import {
+  harvestBlockReason, inForwardGuard, moveDir, smartCandidate,
+  placeBlockReason, rescueAllowed, findRespawnCell,
+} from './rules.js';
+
+const EPS = 1e-9;
+
+function emit(state, type, data) {
+  const ev = data || {};
+  ev.type = type;
+  state.events.push(ev);
+}
+function bump(obj, key) { obj[key] = (obj[key] || 0) + 1; }
+
+// ---------- 예약 취소 (일시정지, 포커스 이탈, 추락) ----------
+export function cancelPending(state) {
+  const h = state.hand;
+  h.pendingFire = false;
+  h.fireBufferAt = -99;
+  h.clickBufferAt = -99;
+}
+
+function resetHand(h) {
+  h.state = 'empty'; h.tileId = -1; h.cx = -1; h.cy = -1; h.auto = false;
+  h.pendingFire = false; h.fireBufferAt = -99; h.clickBufferAt = -99;
+}
+
+// ---------- 이동 ----------
+function movePlayer(state, inp, dt) {
+  const p = state.player, cfg = state.cfg;
+  let ix = inp.mx || 0, iy = inp.my || 0;
+  if (p.moveLock) {
+    if (ix === 0 && iy === 0) p.moveLock = false;
+    ix = 0; iy = 0;
+  }
+  const len = Math.hypot(ix, iy);
+  let tx = 0, ty = 0;
+  if (len > 0) { tx = ix / len * cfg.playerSpeed; ty = iy / len * cfg.playerSpeed; }
+  const dvx = tx - p.vx, dvy = ty - p.vy;
+  const dv = Math.hypot(dvx, dvy);
+  const maxDv = cfg.accelTime > 0 ? cfg.playerSpeed * dt / cfg.accelTime : Infinity;
+  if (dv <= maxDv) { p.vx = tx; p.vy = ty; }
+  else { p.vx += dvx / dv * maxDv; p.vy += dvy / dv * maxDv; }
+  p.x += p.vx * dt; p.y += p.vy * dt;
+  const r = cfg.playerRadius;
+  if (p.x < r) { p.x = r; p.vx = 0; }
+  if (p.x > cfg.mapW - r) { p.x = cfg.mapW - r; p.vx = 0; }
+  if (p.y < r) { p.y = r; p.vy = 0; }
+  if (p.y > cfg.mapH - r) { p.y = cfg.mapH - r; p.vy = 0; }
+}
+
+// ---------- 지지 판정과 추락 ----------
+function confirmFall(state) {
+  const p = state.player, cfg = state.cfg, g = state.grid, h = state.hand;
+  const cx = cellOf(p.x), cy = cellOf(p.y);
+  let selfRecent = false;
+  if (inBounds(g, cx, cy)) {
+    const since = g.holeSince[cy * g.w + cx];
+    selfRecent = since >= 0 && state.time - since <= 2.0;
+  }
+  const chain = state.time - p.lastRespawnAt <= 2.0;
+  state.stats.falls.push({ t: +state.time.toFixed(2), cx, cy, selfRecent, chain });
+  if (chain) state.stats.chainFalls++;
+  const la = state.lastAutoHarvest;
+  if (la.cx === cx && la.cy === cy && state.time - la.at <= 2.0) state.stats.autoHarvestThenFall++;
+  // 예약 취소. 채취 중이던 것은 취소(무소모), 이미 든 발판은 보유 유지.
+  if (h.state === 'harvesting') {
+    bump(state.stats.harvestCancels, 'fall');
+    resetHand(h);
+  } else cancelPending(state);
+  p.danger = false; p.dangerT = 0; p.vx = 0; p.vy = 0;
+  if (state.preset.fall === 'F1') {
+    p.status = 'dead';
+    state.over = true; state.overReason = 'fall';
+    emit(state, 'fall', { fatal: true });
+    return;
+  }
+  const dmg = cfg.playerMaxHp * cfg.fallDamagePct / 100;
+  p.hp -= dmg; state.stats.fallDamage += dmg;
+  if (p.hp <= EPS) {
+    p.hp = 0; p.status = 'dead';
+    state.over = true; state.overReason = 'fall';
+    emit(state, 'fall', { fatal: true });
+    return;
+  }
+  p.status = 'falling'; p.fallT = 0;
+  emit(state, 'fall', { fatal: false });
+}
+
+function updateFalling(state, dt) {
+  const p = state.player, cfg = state.cfg;
+  p.fallT += dt;
+  if (p.fallT < cfg.fallAnimTime - EPS) return;
+  const c = findRespawnCell(state.grid, p.lastSafeCx, p.lastSafeCy);
+  if (!c) {
+    p.status = 'dead'; state.over = true; state.overReason = 'fall';
+    return;
+  }
+  p.x = c.cx + 0.5; p.y = c.cy + 0.5; p.px = p.x; p.py = p.y;
+  p.vx = 0; p.vy = 0;
+  p.lastSafeCx = c.cx; p.lastSafeCy = c.cy;
+  p.status = 'alive'; p.danger = false; p.dangerT = 0;
+  p.fallInvulnUntil = state.time + cfg.respawnInvuln;
+  p.moveLock = true;
+  p.lastRespawnAt = state.time;
+  emit(state, 'respawn', {});
+}
+
+function updateSupport(state, dt) {
+  const p = state.player, g = state.grid, cfg = state.cfg;
+  const cx = cellOf(p.x), cy = cellOf(p.y);
+  const onFloor = isFloor(g, cx, cy);
+  if (!p.danger) {
+    if (onFloor) {
+      if (cx !== p.lastSafeCx || cy !== p.lastSafeCy) {
+        // 대각선 점 접촉(직교 칸 둘 다 구멍)은 통로가 아니다.
+        if (!rescueAllowed(g, p.lastSafeCx, p.lastSafeCy, cx, cy)) { confirmFall(state); return; }
+        p.lastSafeCx = cx; p.lastSafeCy = cy;
+      }
+    } else {
+      p.danger = true; p.dangerT = 0;
+      emit(state, 'danger', {});
+      if (cfg.fallGrace <= EPS) confirmFall(state);
+    }
+  } else {
+    p.dangerT += dt;
+    if (onFloor) {
+      if (rescueAllowed(g, p.lastSafeCx, p.lastSafeCy, cx, cy)) {
+        p.danger = false; p.dangerT = 0;
+        p.lastSafeCx = cx; p.lastSafeCy = cy;
+        emit(state, 'saved', {});
+      } else confirmFall(state);
+    } else if (p.dangerT >= cfg.fallGrace - EPS) confirmFall(state);
+  }
+}
+
+// ---------- 채취·설치·발사 ----------
+function startHarvest(state, cx, cy, auto, pendingFire) {
+  const h = state.hand, g = state.grid;
+  h.state = 'harvesting';
+  h.tileId = g.tile[cy * g.w + cx];
+  h.cx = cx; h.cy = cy; h.t0 = state.time; h.auto = auto;
+  h.pendingFire = pendingFire;
+  h.fireBufferAt = -99; h.clickBufferAt = -99;
+  h.lockAimX = state.player.aimX; h.lockAimY = state.player.aimY;
+  emit(state, 'harvestStart', { cx, cy, auto });
+}
+
+function completeHarvest(state) {
+  const h = state.hand, g = state.grid, cfg = state.cfg;
+  const cx = h.cx, cy = h.cy, i = cy * g.w + cx;
+  let reason = '';
+  if (g.tile[i] !== h.tileId || h.tileId === HOLE) reason = 'gone';
+  else reason = harvestBlockReason(state, cx, cy, cfg.harvestRangeSlack);
+  if (reason === '' && h.auto) {
+    const dir = moveDir(state);
+    if (dir && inForwardGuard(state, cx, cy, dir.x, dir.y)) reason = 'forward';
+  }
+  const tile = reason === '' ? state.tiles[h.tileId] : null;
+  if (tile && tile.lastTick === state.tick) reason = 'busy';
+  if (reason !== '') {
+    bump(state.stats.harvestCancels, reason);
+    emit(state, 'harvestCancel', { cx, cy, reason });
+    resetHand(h);
+    return;
+  }
+  g.tile[i] = HOLE; g.holeSince[i] = state.time;
+  tile.state = 'HELD'; tile.lastTick = state.tick;
+  tile.originCx = cx; tile.originCy = cy; tile.harvestedAt = state.time;
+  h.state = 'held';
+  if (h.auto) { state.stats.harvestAuto++; state.lastAutoHarvest = { cx, cy, at: state.time }; }
+  else state.stats.harvestManual++;
+  emit(state, 'harvestDone', { cx, cy, auto: h.auto });
+}
+
+function tryPlace(state) {
+  const h = state.hand, g = state.grid;
+  if (h.state !== 'held') {
+    if (h.state === 'empty') emit(state, 'hint', { reason: 'nothingHeld' });
+    return;
+  }
+  const tile = state.tiles[h.tileId];
+  if (tile.lastTick === state.tick) return;
+  const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+  const reason = placeBlockReason(state, cx, cy);
+  if (reason !== '') {
+    bump(state.stats.placeFails, reason);
+    emit(state, 'placeFail', { cx, cy, reason });
+    return;
+  }
+  const i = cy * g.w + cx;
+  g.tile[i] = tile.id; g.holeSince[i] = -1;
+  tile.state = 'FLOOR'; tile.cx = cx; tile.cy = cy; tile.lastTick = state.tick;
+  state.stats.places++;
+  if (cx === tile.originCx && cy === tile.originCy && state.time - tile.harvestedAt <= 1.5) state.stats.undoneHarvests++;
+  resetHand(h);
+  emit(state, 'place', { cx, cy });
+}
+
+function canFireNow(state) {
+  const h = state.hand;
+  if (h.state !== 'held') return false;
+  if (state.time < state.fireReadyAt - EPS) return false;
+  return state.tiles[h.tileId].lastTick < state.tick;
+}
+
+function fire(state) {
+  const h = state.hand, p = state.player, cfg = state.cfg;
+  const tile = state.tiles[h.tileId];
+  let dx = state.cursorX - p.x, dy = state.cursorY - p.y;
+  if (cfg.c2AimLock && h.auto && state.preset.input === 'C2') { dx = h.lockAimX; dy = h.lockAimY; }
+  let len = Math.hypot(dx, dy);
+  if (len < 1e-6) { dx = p.aimX; dy = p.aimY; len = Math.hypot(dx, dy) || 1; }
+  dx /= len; dy /= len;
+  tile.state = 'IN_FLIGHT'; tile.lastTick = state.tick;
+  state.projectiles.push({ x: p.x, y: p.y, px: p.x, py: p.y, dx, dy, dist: 0, tileId: tile.id, bornAt: state.time });
+  resetHand(h);
+  state.fireReadyAt = state.time + cfg.fireInterval;
+  state.stats.shots++;
+  if (state.lastLaunchAt >= 0) state.stats.cycleTimes.push(+(state.time - state.lastLaunchAt).toFixed(3));
+  state.lastLaunchAt = state.time;
+  emit(state, 'fire', { dx, dy });
+}
+
+function emptyHandClick(state, buffered) {
+  const h = state.hand, cfg = state.cfg, mode = state.preset.input;
+  if (mode === 'A') {
+    if (!buffered) emit(state, 'hint', { reason: 'emptyHand' });
+    return;
+  }
+  if (mode === 'B') {
+    const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+    const reason = harvestBlockReason(state, cx, cy, 0);
+    if (reason !== '') {
+      bump(state.stats.harvestFails, reason);
+      emit(state, 'harvestFail', { cx, cy, reason });
+      return;
+    }
+    startHarvest(state, cx, cy, false, false);
+    return;
+  }
+  // C1, C2: 화면에 표시된 후보(직전 틱 끝에 계산된 것)를 쓴다.
+  const cand = state.candidate;
+  if (!cand || !cand.auto) {
+    if (!buffered) { bump(state.stats.harvestFails, 'noTarget'); emit(state, 'harvestFail', { reason: 'noTarget' }); }
+    return;
+  }
+  const reason = harvestBlockReason(state, cand.cx, cand.cy, 0);
+  if (reason !== '') {
+    if (!buffered) { bump(state.stats.harvestFails, reason); emit(state, 'harvestFail', { cx: cand.cx, cy: cand.cy, reason }); }
+    return;
+  }
+  if (mode === 'C1') { startHarvest(state, cand.cx, cand.cy, true, false); return; }
+  // C2: 채취가 끝나는 시점에 발사할 수 있을 때만 수락한다.
+  const dt = 1 / cfg.tickHz;
+  if (state.fireReadyAt <= state.time + cfg.harvestTime + dt + EPS) {
+    startHarvest(state, cand.cx, cand.cy, true, true);
+  } else if (!buffered) {
+    h.clickBufferAt = state.time;
+    emit(state, 'hint', { reason: 'notReady' });
+  }
+}
+
+function tryHarvestManual(state) {
+  const h = state.hand;
+  if (h.state === 'held') { emit(state, 'hint', { reason: 'alreadyHeld' }); return; }
+  if (h.state !== 'empty') return;
+  const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+  const reason = harvestBlockReason(state, cx, cy, 0);
+  if (reason !== '') {
+    bump(state.stats.harvestFails, reason);
+    emit(state, 'harvestFail', { cx, cy, reason });
+    return;
+  }
+  startHarvest(state, cx, cy, false, false);
+}
+
+function handleActions(state, inp) {
+  const h = state.hand, cfg = state.cfg;
+  const blocked = !!inp.uiBlock;
+  const pressE = !blocked && !!inp.e, pressL = !blocked && !!inp.lmb, pressR = !blocked && !!inp.rmb;
+  // 0. 채취 완료 (FLOOR→HELD). 같은 틱에는 발사·설치하지 않는다.
+  if (h.state === 'harvesting' && state.time - h.t0 >= cfg.harvestTime - EPS) completeHarvest(state);
+  // 1. 설치
+  if (pressR) tryPlace(state);
+  // 2. 공격
+  if (pressL) {
+    if (h.state === 'held') {
+      if (canFireNow(state)) fire(state);
+      else h.fireBufferAt = state.time;       // 대기시간·같은 틱: 선입력으로 기억
+    } else if (h.state === 'harvesting') {
+      h.fireBufferAt = state.time;            // 채취 중 클릭: 완료 후 발사 선입력
+    } else emptyHandClick(state, false);
+  }
+  if (h.state === 'held' && canFireNow(state)) {
+    if (h.pendingFire || state.time - h.fireBufferAt <= cfg.inputBuffer + EPS) fire(state);
+  }
+  // 3. 채취
+  if (pressE) tryHarvestManual(state);
+  // C2에서 수락되지 않은 빈손 클릭: 선입력 시간 안에 조건이 되면 1회 실행
+  if (h.state === 'empty' && h.clickBufferAt > -90) {
+    if (state.time - h.clickBufferAt > cfg.inputBuffer + EPS) h.clickBufferAt = -99;
+    else if (!pressL) emptyHandClick(state, true);
+  }
+}
+
+// ---------- 투사체 ----------
+function updateProjectiles(state, dt) {
+  const cfg = state.cfg, list = state.projectiles;
+  const hitR = cfg.projRadius + cfg.enemyRadius;
+  for (let k = list.length - 1; k >= 0; k--) {
+    const pr = list[k];
+    pr.px = pr.x; pr.py = pr.y;
+    // 이번 틱에 발사된 발판은 다음 틱부터 움직인다(발판 한 틱 1회 전이).
+    if (state.tiles[pr.tileId].lastTick === state.tick) continue;
+    const len = Math.min(cfg.projSpeed * dt, cfg.projRange - pr.dist);
+    // 이동 구간 전체에서 가장 먼저 닿는 적을 찾는다(스윕).
+    let bestT = Infinity, bestE = null;
+    for (const e of state.enemies) {
+      const ox = e.x - pr.x, oy = e.y - pr.y;
+      const proj = ox * pr.dx + oy * pr.dy;
+      const perp2 = ox * ox + oy * oy - proj * proj;
+      if (perp2 > hitR * hitR) continue;
+      const half = Math.sqrt(hitR * hitR - perp2);
+      let t = proj - half;
+      if (t < 0) { if (proj + half < 0) continue; t = 0; }
+      if (t <= len + EPS && t < bestT) { bestT = t; bestE = e; }
+    }
+    const tile = state.tiles[pr.tileId];
+    if (bestE) {
+      pr.x += pr.dx * bestT; pr.y += pr.dy * bestT;
+      bestE.hp -= cfg.projDamage; bestE.hitAt = state.time;
+      state.stats.hits++;
+      tile.state = 'SPENT'; tile.lastTick = state.tick;
+      list.splice(k, 1);
+      if (bestE.hp <= 0 && !bestE.dead) {
+        bestE.dead = true; state.stats.kills++;
+        emit(state, 'kill', { x: bestE.x, y: bestE.y });
+      } else emit(state, 'hit', { x: bestE.x, y: bestE.y });
+      continue;
+    }
+    pr.x += pr.dx * len; pr.y += pr.dy * len; pr.dist += len;
+    const out = pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH;
+    if (out || pr.dist >= cfg.projRange - EPS) {
+      tile.state = 'SPENT'; tile.lastTick = state.tick;
+      state.stats.misses++;
+      list.splice(k, 1);
+      emit(state, 'miss', { x: pr.x, y: pr.y });
+    }
+  }
+  if (state.enemies.some((e) => e.dead)) state.enemies = state.enemies.filter((e) => !e.dead);
+}
+
+// ---------- 적 ----------
+export function activeWarnings(state) {
+  const out = [];
+  for (let i = state.spawnIdx; i < state.schedule.length; i++) {
+    const s = state.schedule[i];
+    if (s.t - state.cfg.spawnWarn > state.time + EPS) break;
+    out.push(s.door);
+  }
+  return out;
+}
+
+function updateSpawns(state) {
+  const cfg = state.cfg;
+  while (state.spawnIdx < state.schedule.length) {
+    const s = state.schedule[state.spawnIdx];
+    if (s.t > state.time + EPS) break;
+    if (state.enemies.length >= cfg.enemyCap) break;   // 상한이면 대기(일정 순서 유지)
+    const d = state.doors[s.door];
+    state.enemies.push({
+      id: state.nextEnemyId++, x: d.x, y: d.y, px: d.x, py: d.y,
+      hp: cfg.enemyHp, entered: false, dead: false, hitAt: -99, bornAt: state.time, door: s.door,
+    });
+    state.stats.spawned++;
+    state.spawnIdx++;
+    emit(state, 'spawn', { door: s.door });
+  }
+}
+
+function updateEnemies(state, dt) {
+  const cfg = state.cfg, p = state.player, g = state.grid, list = state.enemies;
+  const base = cfg.playerSpeed * cfg.enemySpeedPct / 100;
+  const r = cfg.enemyRadius;
+  const n = list.length;
+  const nx = new Array(n), ny = new Array(n), maxStep = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const e = list[i];
+    e.px = e.x; e.py = e.y;
+    let sp = base;
+    const overHole = inBounds(g, cellOf(e.x), cellOf(e.y)) && g.tile[cellOf(e.y) * g.w + cellOf(e.x)] === HOLE;
+    state.stats.enemyTicks++;
+    if (overHole) { state.stats.enemyHoleTicks++; if (state.preset.holeSlow) sp = base * cfg.holeSlowMult; }
+    maxStep[i] = sp * dt;
+    // 문 안쪽으로 곧게 들어온 뒤에 플레이어를 추적한다(벽을 가로지르지 않는다).
+    let tx = p.x, ty = p.y;
+    if (!e.entered) {
+      const door = state.doors[e.door];
+      tx = Math.min(cfg.mapW - r - 0.01, Math.max(r + 0.01, door.x));
+      ty = Math.min(cfg.mapH - r - 0.01, Math.max(r + 0.01, door.y));
+    }
+    const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy);
+    if (d > (e.entered ? 0.05 : 1e-6)) { nx[i] = e.x + dx / d * Math.min(maxStep[i], d); ny[i] = e.y + dy / d * Math.min(maxStep[i], d); }
+    else { nx[i] = e.x; ny[i] = e.y; }
+  }
+  // 간단한 분리(겹침 완화). 상한과 감쇠를 둔다.
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const dx = nx[j] - nx[i], dy = ny[j] - ny[i];
+      const d = Math.hypot(dx, dy), min = r * 1.8;
+      if (d >= min) continue;
+      let ux = 1, uy = 0;
+      if (d > 1e-6) { ux = dx / d; uy = dy / d; } else { ux = Math.cos(list[i].id * 2.399); uy = Math.sin(list[i].id * 2.399); }
+      const push = Math.min((min - d) * 0.25, 0.02);
+      nx[i] -= ux * push; ny[i] -= uy * push;
+      nx[j] += ux * push; ny[j] += uy * push;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    const e = list[i];
+    // 한 틱 이동량은 어떤 경우에도 속도 상한을 넘지 않는다(U06).
+    let mx = nx[i] - e.x, my = ny[i] - e.y;
+    const m = Math.hypot(mx, my);
+    if (m > maxStep[i]) { mx = mx / m * maxStep[i]; my = my / m * maxStep[i]; }
+    e.x += mx; e.y += my;
+    const inside = e.x >= r && e.x <= cfg.mapW - r && e.y >= r && e.y <= cfg.mapH - r;
+    if (inside) e.entered = true;
+    else if (e.entered) {
+      e.x = Math.min(cfg.mapW - r, Math.max(r, e.x));
+      e.y = Math.min(cfg.mapH - r, Math.max(r, e.y));
+    }
+    const sp = Math.hypot(e.x - e.px, e.y - e.py) / dt;
+    if (sp > state.stats.maxEnemySpeed) state.stats.maxEnemySpeed = sp;
+  }
+  // 접촉 피해: 무적 시간당 1회. 밀치기 없음.
+  if (p.status === 'alive' && state.time >= p.contactInvulnUntil - EPS && state.time >= p.fallInvulnUntil - EPS) {
+    const cr = cfg.playerRadius + r;
+    for (const e of list) {
+      if (Math.hypot(e.x - p.x, e.y - p.y) < cr) {
+        p.hp -= cfg.contactDamage;
+        state.stats.contactDamage += cfg.contactDamage; state.stats.contactHits++;
+        p.contactInvulnUntil = state.time + cfg.hitInvuln;
+        emit(state, 'hurt', {});
+        if (p.hp <= EPS) { p.hp = 0; p.status = 'dead'; state.over = true; state.overReason = 'hp'; }
+        break;
+      }
+    }
+  }
+}
+
+// ---------- 표시용 후보 ----------
+function updateCandidate(state) {
+  const h = state.hand, p = state.player;
+  state.candidate = null; state.placePreview = null;
+  if (p.status !== 'alive') return;
+  if (h.state === 'empty') {
+    const mode = state.preset.input;
+    if (mode === 'C1' || mode === 'C2') {
+      const c = smartCandidate(state, state.cursorX, state.cursorY);
+      if (c) state.candidate = { cx: c.cx, cy: c.cy, auto: true };
+    } else {
+      const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+      if (harvestBlockReason(state, cx, cy, 0) === '') state.candidate = { cx, cy, auto: false };
+    }
+  } else if (h.state === 'held') {
+    const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+    if (inBounds(state.grid, cx, cy) && state.grid.tile[cy * state.grid.w + cx] === HOLE) {
+      const reason = placeBlockReason(state, cx, cy);
+      state.placePreview = { cx, cy, ok: reason === '', reason };
+    }
+  }
+}
+
+// 고갈 상태 기록(P1에서는 패배 처리하지 않는다).
+function isExhausted(state) {
+  const h = state.hand, p = state.player, g = state.grid;
+  if (h.state !== 'empty' || state.projectiles.length > 0) return false;
+  const x0 = Math.max(0, cellOf(p.x) - 3), x1 = Math.min(g.w - 1, cellOf(p.x) + 3);
+  const y0 = Math.max(0, cellOf(p.y) - 3), y1 = Math.min(g.h - 1, cellOf(p.y) + 3);
+  const lx = p.lastSafeCx, ly = p.lastSafeCy;
+  for (let cy = y0; cy <= y1; cy++) {
+    for (let cx = x0; cx <= x1; cx++) {
+      if (!isFloor(g, cx, cy) || (cx === lx && cy === ly)) continue;
+      if (Math.abs(cx - lx) + Math.abs(cy - ly) === 1) return false;   // 옮겨 설 수 있는 이웃 칸이 있다
+      // 자기 칸 안의 어느 지점에서든 사거리 안에 드는 칸
+      const nearX = Math.min(lx + 1, Math.max(lx, cx + 0.5)), nearY = Math.min(ly + 1, Math.max(ly, cy + 0.5));
+      if (Math.hypot(cx + 0.5 - nearX, cy + 0.5 - nearY) <= state.cfg.harvestRange) return false;
+    }
+  }
+  return true;
+}
+
+// ---------- 한 틱 ----------
+export function step(state, inp) {
+  state.events.length = 0;
+  if (state.over) return state.events;
+  const cfg = state.cfg, dt = 1 / cfg.tickHz, p = state.player;
+  state.tick++;
+  state.time = state.tick * dt;
+  p.px = p.x; p.py = p.y;
+  if (typeof inp.cx === 'number' && typeof inp.cy === 'number' && isFinite(inp.cx) && isFinite(inp.cy)) {
+    state.cursorX = inp.cx; state.cursorY = inp.cy;
+  }
+  if (p.status === 'alive') {
+    const ax = state.cursorX - p.x, ay = state.cursorY - p.y, al = Math.hypot(ax, ay);
+    if (al > 1e-6) { p.aimX = ax / al; p.aimY = ay / al; }
+    movePlayer(state, inp, dt);
+    const sp = Math.hypot(p.x - p.px, p.y - p.py) / dt;
+    if (sp > state.stats.maxPlayerSpeed) state.stats.maxPlayerSpeed = sp;
+    updateSupport(state, dt);
+  } else if (p.status === 'falling') {
+    updateFalling(state, dt);
+  }
+  if (!state.over && p.status === 'alive') handleActions(state, inp);
+  updateProjectiles(state, dt);
+  if (!state.over && state.preset.mode === 'slice') updateSpawns(state);
+  if (!state.over) updateEnemies(state, dt);
+  updateCandidate(state);
+  if (!state.over && state.tick % 15 === 0 && p.status === 'alive' && isExhausted(state)) state.stats.exhaustedTicks += 15;
+  if (!state.over && state.preset.mode === 'slice' && state.time >= cfg.sliceLength - EPS) {
+    state.over = true; state.overReason = 'time'; state.completed = true;
+  }
+  if (state.over) emit(state, 'over', { reason: state.overReason });
+  return state.events;
+}

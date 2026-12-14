@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LAST FLOOR P1 (__BUILD_ID__)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05070b; color: #e8eef5; overflow: hidden;
+    font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "WenQuanYi Zen Hei", sans-serif; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; background: #05070b; user-select: none; -webkit-user-select: none; }
+  .overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
+    background: rgba(3, 5, 8, 0.80); overflow: auto; }
+  .card { width: min(880px, 94vw); max-height: 96vh; overflow: auto; box-sizing: border-box; padding: 22px 28px;
+    background: #0e151d; border: 1px solid #2b3948; border-radius: 10px; }
+  .card.small { width: min(460px, 92vw); text-align: center; }
+  .card.mid { width: min(760px, 94vw); }
+  h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: 1px; }
+  h1 .tag { font-size: 13px; font-weight: 400; color: #93a1b2; margin-left: 10px; letter-spacing: 0; }
+  h2 { margin: 0 0 6px; font-size: 26px; }
+  h2.good { color: #42C77A; } h2.bad { color: #E55757; }
+  p { margin: 6px 0; line-height: 1.5; }
+  .sub { color: #93a1b2; font-size: 14px; margin-bottom: 14px; }
+  .row { display: grid; grid-template-columns: 96px 1fr; column-gap: 12px; align-items: center; margin-top: 10px; }
+  .row > label { color: #c8d3df; font-size: 15px; font-weight: 600; }
+  .row .help { grid-column: 2; color: #93a1b2; font-size: 13px; min-height: 18px; margin-top: 3px; }
+  .row.off { opacity: 0.45; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; color: #e8eef5; background: #1a2530; border: 1px solid #3b4758; border-radius: 6px;
+    padding: 8px 14px; cursor: pointer; font-size: 15px; }
+  button:hover { background: #223141; }
+  button:focus-visible { outline: 2px solid #4fb3ff; outline-offset: 1px; }
+  .seg button.on { background: #1f5f8f; border-color: #4fb3ff; color: #ffffff; font-weight: 600; }
+  button.primary { background: #2a7a4b; border-color: #42C77A; font-weight: 700; font-size: 17px; padding: 11px 26px; }
+  button.primary:hover { background: #33935b; }
+  .checks { display: flex; flex-wrap: wrap; gap: 18px; font-size: 14px; color: #c8d3df; }
+  .checks label { cursor: pointer; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; }
+  .actions.center { justify-content: center; }
+  .stack { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+  .guide { margin-top: 16px; padding: 12px 14px; background: #0a1017; border: 1px solid #223141; border-radius: 8px; font-size: 13.5px; color: #c8d3df; }
+  .guide b { color: #ffffff; }
+  .keys { color: #93a1b2; font-size: 13px; }
+  textarea { width: 100%; box-sizing: border-box; height: 345px; margin-top: 12px; padding: 10px; resize: vertical;
+    background: #070b10; color: #d7e0ea; border: 1px solid #2b3948; border-radius: 6px; font: 13px/1.55 inherit; white-space: pre; }
+  #copyMsg { color: #ffb84d; font-size: 13px; min-height: 18px; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="cv" width="1280" height="720"></canvas></div>
+
+<div id="menu" class="overlay">
+  <div class="card">
+    <h1>LAST FLOOR <span class="tag" id="buildTag"></span></h1>
+    <p class="sub">서 있는 바닥을 뜯어 던지고, 달라진 바닥 위에서 살아남습니다. 아래 항목은 비교 시험용 설정이며 확정된 규칙이 아닙니다.</p>
+
+    <div class="row"><label>모드</label>
+      <div class="seg" data-key="mode"><button data-val="practice">연습 (적 없음)</button><button data-val="slice">90초 런</button></div>
+      <div class="help" data-help="mode"></div></div>
+    <div class="row"><label>입력</label>
+      <div class="seg" data-key="input"><button data-val="A">A · E 채취</button><button data-val="C1">C1 · 자동 채취</button><button data-val="C2">C2 · 원클릭</button><button data-val="B">B · 클릭 채취 (선택)</button></div>
+      <div class="help" data-help="input"></div></div>
+    <div class="row"><label>카메라</label>
+      <div class="seg" data-key="camera"><button data-val="K1">추적</button><button data-val="K3">전체 고정</button></div>
+      <div class="help" data-help="camera"></div></div>
+    <div class="row"><label>추락</label>
+      <div class="seg" data-key="fall"><button data-val="F2">피해 후 복귀</button><button data-val="F1">즉시 패배</button></div>
+      <div class="help" data-help="fall"></div></div>
+    <div class="row"><label>시작 위치</label>
+      <div class="seg" data-key="start"><button data-val="fixed">중앙 고정</button><button data-val="pick">직접 선택</button></div>
+      <div class="help" data-help="start"></div></div>
+    <div class="row" id="holeSlowRow"><label>선택 실험</label>
+      <div class="checks">
+        <label><input type="checkbox" data-key="holeSlow"> 구멍 위 적 감속 (×0.70, 90초 런)</label>
+        <label><input type="checkbox" data-key="terrain"> 지형 시나리오 (미리 뚫린 구멍)</label>
+      </div></div>
+
+    <div class="actions">
+      <button id="btnStart" class="primary">시작 (Enter)</button>
+      <span class="keys">WASD/방향키 이동 · 마우스 조준 · E 채취 · 좌클릭 발사 · 우클릭 설치 · ESC 정지 · M 음소거 · Tab 측정 표시</span>
+    </div>
+
+    <div class="guide">
+      <b>권장 순서 (필수 런 5회, 약 8분)</b><br>
+      ① 연습 1~2분: 움직여 보고, 발판을 들어 원래 자리와 다른 자리에 놓아 봅니다.<br>
+      ② 90초 런을 입력 <b>A → C1 → C2</b> 순서로 한 번씩 (카메라 추적, 추락 피해 후 복귀 그대로).<br>
+      ③ 고른 입력으로 카메라만 <b>전체 고정</b>으로 바꿔 한 번.<br>
+      ④ 고른 조합으로 추락만 <b>즉시 패배</b>로 바꿔 한 번.<br>
+      한 번에 한 가지만 바꿉니다. 모든 런은 같은 적 등장 일정을 씁니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="overlay">
+  <div class="card small">
+    <h2>일시 정지</h2>
+    <p class="sub">정지 중의 입력은 게임에 전달되지 않습니다.</p>
+    <div class="stack">
+      <button id="btnResume" class="primary">계속 (ESC)</button>
+      <button id="btnPauseRestart">같은 설정으로 다시 시작 (R)</button>
+      <button id="btnPauseEnd">여기서 끝내고 요약 보기</button>
+      <button id="btnPauseMenu">설정 화면으로</button>
+    </div>
+  </div>
+</div>
+
+<div id="result" class="overlay">
+  <div class="card mid">
+    <h2 id="resultTitle"></h2>
+    <p class="sub" id="resultSub"></p>
+    <div class="actions">
+      <button id="btnAgain" class="primary">같은 설정으로 다시 (R)</button>
+      <button id="btnMenu">설정 화면으로 (ESC)</button>
+      <button id="btnCopy">요약 복사</button>
+      <span id="copyMsg"></span>
+    </div>
+    <textarea id="summary" readonly spellcheck="false"></textarea>
+  </div>
+</div>
+
+<script>
+/*__BUNDLE__*/
+</script>
+</body>
+</html>
