@@ -1,6 +1,7 @@
 // 런 상태 생성. 같은 (cfg, preset)이면 항상 같은 초기 상태가 나온다.
 import { createGrid, terrainHoleAt, isFloor } from './grid.js';
 import { makeRng } from './rng.js';
+import { enemyTypeAt } from './rules.js';
 
 export function doorList(cfg) {
   const w = cfg.mapW, h = cfg.mapH;
@@ -13,8 +14,9 @@ export function doorList(cfg) {
 }
 
 // 스폰 일정은 런 시작 시 미리 만든다(R2-03). 플레이 내용의 영향을 받지 않는다.
+// 적 종류는 별도의 난수열로 정한다(문과 시각의 일정은 P1과 같게 유지된다).
 export function buildSpawnSchedule(cfg) {
-  const rng = makeRng(cfg.seed);
+  const rng = makeRng(cfg.seed), typeRng = makeRng((cfg.seed ^ 0x9E3779B9) >>> 0);
   const out = [];
   let bag = [];
   let t = cfg.spawnWarn; // 첫 스폰도 예고 시간을 지킨다
@@ -26,7 +28,7 @@ export function buildSpawnSchedule(cfg) {
         const tmp = bag[i]; bag[i] = bag[j]; bag[j] = tmp;
       }
     }
-    out.push({ t, door: bag.pop() });
+    out.push({ t, door: bag.pop(), type: enemyTypeAt(cfg, t, typeRng()) });
     const k = Math.min(1, t / cfg.spawnRamp);
     t += cfg.spawnStart + (cfg.spawnEnd - cfg.spawnStart) * k;
   }
@@ -45,6 +47,10 @@ export function emptyStats() {
     enemyTicks: 0, enemyHoleTicks: 0,
     exhaustedTicks: 0, spawned: 0,
     autoHarvestThenFall: 0,
+    // P2-A: 방식별 기록(shots 투척, shotsHit 한 마리 이상 맞힌 투척, hits 맞힌 횟수, kills 처치), 한 발 다중 처치, 종류별 등장·처치
+    byMode: { normal: { shots: 0, shotsHit: 0, hits: 0, kills: 0 }, spin: { shots: 0, shotsHit: 0, hits: 0, kills: 0 }, pierce: { shots: 0, shotsHit: 0, hits: 0, kills: 0 } },
+    multiKillShots: 0, bestMultiKill: 0, modeSwitches: 0,
+    spawnedByType: { normal: 0, fast: 0, heavy: 0 }, killsByType: { normal: 0, fast: 0, heavy: 0 },
   };
 }
 
@@ -74,9 +80,11 @@ export function createState(cfg, preset) {
     hand: {
       state: 'empty',            // 'empty' | 'harvesting' | 'held'
       tileId: -1, cx: -1, cy: -1, t0: 0, auto: false,
-      pendingFire: false, fireBufferAt: -99, clickBufferAt: -99,
-      lockAimX: 0, lockAimY: 0,
+      fireBufferAt: -99,
     },
+    // 공격 방식: 일반은 항상 있고, 시작할 때 회전과 관통 중 하나를 더 가진다(P2_PLAN 4.2)
+    mode: 'normal',
+    owned: { normal: true, spin: preset.startSkill === 'spin', pierce: preset.startSkill === 'pierce' },
     fireReadyAt: 0, lastLaunchAt: -1,
     cursorX: scx + 1.5, cursorY: scy + 0.5,
     candidate: null, placePreview: null,

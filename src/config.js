@@ -1,5 +1,5 @@
-// LAST FLOOR P1 — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1의 N-번호.
-export const BUILD_ID = 'p1-b2';
+// LAST FLOOR — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1과 docs/P2_PLAN.md의 N-번호.
+export const BUILD_ID = 'p2-a1';
 
 export const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -25,17 +25,28 @@ export const DEFAULT_CONFIG = Object.freeze({
   inputBuffer: 0.15,       // N-36 초
   harvestRangeSlack: 0.9,  // N-37 칸 (조정 1라운드: 0.5 → 0.9, 범위 0~1.0)
 
+  // 공격 방식 [T] (P2_PLAN 4.2). 일반 = N-40~44
   projSpeed: 18,           // N-40 칸/초
   projRange: 9,            // N-41 칸
-  projDamage: 110,         // N-42
-  fireInterval: 0.30,      // N-43 초
+  projDamage: 110,         // N-42 (첫 적에서 끝남)
+  fireInterval: 0.30,      // N-43 초 (발사 후 대기)
   projRadius: 0.25,        // N-44 칸
-  c2AimLock: false,        // N-45 (false = 발사 시점 커서). true는 봇 비교 측정 전용
+  // 회전 N-81: 모든 대상 같은 피해, 최대 spinMaxHits마리
+  spinDamage: 65, spinMaxHits: 4, spinRadius: 0.60, spinSpeed: 14, spinRange: 7, spinInterval: 0.45,
+  // 관통 N-82: 맞은 순서대로 피해가 줄어든다. 최대 4마리
+  pierceDmg1: 75, pierceDmg2: 70, pierceDmg3: 65, pierceDmg4: 60,
+  pierceRadius: 0.20, pierceSpeed: 22, pierceRange: 10, pierceInterval: 0.45,
 
-  enemySpeedPct: 70,       // N-50 플레이어 대비 %
+  // 적 [T] (P2_PLAN 4.3). 일반 = N-50~53
+  enemySpeedPct: 70,       // N-50 플레이어 대비 % (3.15칸/초)
   enemyRadius: 0.35,       // N-51 칸
   enemyHp: 100,            // N-52
   contactDamage: 10,       // N-53
+  fastHp: 60, fastContact: 5, fastSpeed: 4.0, fastRadius: 0.28,       // N-86 고속
+  heavyHp: 250, heavyContact: 25, heavySpeed: 2.2, heavyRadius: 0.45, // N-87 중장갑
+  enemySpeedCapPct: 95,    // 안전 상한: 어떤 적도 플레이어 속도의 이 비율을 넘지 못한다(U06, 불변식 1)
+  // A·B 단계 시험 런의 적 종류 비율(P2_PLAN 4.5). mixT1초까지 일반만, mixT2초까지 2구간, 그 뒤 3구간
+  mixT1: 30, mixT2: 60, mixFast2: 30, mixFast3: 30, mixHeavy3: 15,   // %
   hitInvuln: 0.6,          // N-54 초
   enemyCap: 40,            // N-56
   spawnStart: 2.0,         // N-57 초
@@ -46,21 +57,20 @@ export const DEFAULT_CONFIG = Object.freeze({
   holeSlowMult: 0.70,      // N-61 (프리셋 holeSlow가 켜졌을 때만)
 
   camViewW: 16, camViewH: 9, // N-70 칸
-  camWideH: 12,              // N-70 범위(세로 9~13) 안의 넓은 추적 K2. 가로는 16:9 비례(21.33칸)
   arenaMargin: 1,            // 외곽 벽 두께(표시용) 칸
   minimapPitch: 6,           // N-73 px (1080p 기준)
-  hitStopMs: 50,             // N-74 시각 전용
+  hitStopMs: 50,             // N-74 처치 정지 표현(시각 전용, 범위 0~80)
+  hitStopHitMs: 30,          // 명중 정지 표현 [T]
+  hitStopMultiMs: 70,        // 다중 처치 정지 표현 [T]
   shakePx: 3,                // N-75 (1080p 기준)
 });
 
-// 프리셋: 재시작 시에만 적용된다.
+// 프리셋: 재시작 시에만 적용된다. 입력 C1, 카메라 추적, 추락 후 복귀는 P1에서 확정되어 선택지가 없다(V5-07).
 export const DEFAULT_PRESET = Object.freeze({
-  mode: 'slice',     // 'slice' 90초 런 | 'practice' 적 없는 연습
-  input: 'A',        // 'A' | 'B' | 'C1' | 'C2'
-  camera: 'K1',      // 'K1' 추적 16×9 | 'K2' 추적(넓게) 세로 12칸 | 'K3' 전체 고정
-  fall: 'F2',        // 'F1' 즉시 패배 | 'F2' 피해 후 복귀
-  holeSlow: false,   // 선택 실험
-  terrain: false,    // 선택 실험: 구멍이 미리 있는 초기 상태
+  mode: 'slice',       // 'slice' 90초 런 | 'practice' 적 없는 연습
+  startSkill: 'spin',  // 시작할 때 일반과 함께 가지는 공격 방식: 'spin' 회전 | 'pierce' 관통
+  holeSlow: false,     // 선택 실험(P2-C까지 유지)
+  terrain: false,      // 자체 QA 전용: 구멍이 미리 있는 초기 상태
   startCx: null, startCy: null, // null이면 N-05
 });
 

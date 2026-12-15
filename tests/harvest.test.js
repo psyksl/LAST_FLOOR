@@ -107,23 +107,8 @@ test('보유 중 E는 추가 채취하지 않는다', () => {
   assert.equal(floorCount(s), 399);
 });
 
-test('P1-T06 A: 빈손 좌클릭은 아무것도 하지 않는다', () => {
-  const s = mk({ input: 'A' }); place(s, 5.5, 5.5);
-  run(s, 30, { cx: 6.5, cy: 5.5, lmb: true });
-  assert.equal(s.hand.state, 'empty'); assert.equal(s.stats.shots, 0); assert.equal(floorCount(s), 400);
-});
-
-test('P1-T06 B: 첫 클릭은 채취만, 다음 클릭이 발사', () => {
-  const s = mk({ input: 'B' }); place(s, 5.5, 5.5);
-  run(s, 1, { cx: 6.5, cy: 5.5, lmb: true });
-  run(s, 30, { cx: 9.5, cy: 5.5 });
-  assert.equal(s.hand.state, 'held'); assert.equal(s.stats.shots, 0);
-  run(s, 1, { cx: 9.5, cy: 5.5, lmb: true });
-  assert.equal(s.stats.shots, 1); assert.equal(s.hand.state, 'empty');
-});
-
-test('P1-T04 C1: 자동 후보 채취, 채취 중 선입력 클릭은 완료 다음 틱에 발사', () => {
-  const s = mk({ input: 'C1' }); place(s, 5.5, 5.5);
+test('P1-T04 자동 후보 채취, 채취 중 선입력 클릭은 완료 다음 틱에 발사', () => {
+  const s = mk(); place(s, 5.5, 5.5);
   run(s, 1, { cx: 12.5, cy: 5.5 });             // 후보 계산
   assert.deepEqual(s.candidate, { cx: 7, cy: 5, auto: true });
   run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
@@ -137,36 +122,26 @@ test('P1-T04 C1: 자동 후보 채취, 채취 중 선입력 클릭은 완료 다
   assert.equal(s.stats.harvestAuto, 1);
 });
 
-test('C1: 첫 클릭만으로는 발사되지 않는다', () => {
-  const s = mk({ input: 'C1' }); place(s, 5.5, 5.5);
+test('첫 클릭만으로는 발사되지 않는다', () => {
+  const s = mk(); place(s, 5.5, 5.5);
   run(s, 1, { cx: 12.5, cy: 5.5 });
   run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
   run(s, 60, { cx: 12.5, cy: 5.5 });
   assert.equal(s.hand.state, 'held'); assert.equal(s.stats.shots, 0);
 });
 
-test('P1-T04 C2: 클릭 한 번으로 채취 후 다음 틱 발사, 한 번만', () => {
-  const s = mk({ input: 'C2' }); place(s, 5.5, 5.5);
-  run(s, 1, { cx: 12.5, cy: 5.5 });
-  const ev = run(s, 1, { cx: 12.5, cy: 5.5, lmb: true }).concat(run(s, 40, { cx: 12.5, cy: 5.5 }));
-  const done = ev.find((e) => e.type === 'harvestDone'), fires = ev.filter((e) => e.type === 'fire');
-  assert.equal(fires.length, 1);
-  assert.equal(fires[0].tick, done.tick + 1);
-  assert.equal(s.hand.state, 'empty');
-  assert.equal(floorCount(s), 399);
-});
-
-test('C2: 발사 방향은 발사 시점의 커서', () => {
-  const s = mk({ input: 'C2' }); place(s, 5.5, 5.5);
+test('발사 방향은 클릭한 순간의 커서 방향이다(채취 때의 커서가 아니다)', () => {
+  const s = mk(); place(s, 5.5, 5.5);
   run(s, 1, { cx: 12.5, cy: 5.5 });
   run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
-  const ev = run(s, 20, { cx: 5.5, cy: 12.5 });  // 채취 중 커서를 아래로 옮김
+  run(s, HT + 2, { cx: 12.5, cy: 5.5 });
+  const ev = run(s, 1, { cx: 5.5, cy: 12.5, lmb: true });   // 커서를 아래로 옮겨 발사
   const f = ev.find((e) => e.type === 'fire');
   assert.ok(Math.abs(f.dx) < 1e-9 && f.dy > 0.99);
 });
 
-test('P1-T03 C2: 후보가 없으면 아무것도 소모하지 않는다', () => {
-  const s = mk({ input: 'C2' }); place(s, 5.5, 5.5);
+test('P1-T03 후보가 없으면 좌클릭은 아무것도 소모하지 않는다', () => {
+  const s = mk(); place(s, 5.5, 5.5);
   for (let cy = 2; cy <= 8; cy++) for (let cx = 2; cx <= 8; cx++) if (!(cx === 5 && cy === 5)) carve(s, cx, cy);
   const before = floorCount(s);
   run(s, 1, { cx: 12.5, cy: 5.5 });
@@ -176,37 +151,19 @@ test('P1-T03 C2: 후보가 없으면 아무것도 소모하지 않는다', () =>
   assert.equal(floorCount(s), before); assert.equal(s.stats.shots, 0);
 });
 
-test('P1-T03 C2: 발사 간격 중 클릭은 바닥만 제거하지 않는다(선입력 안에 조건이 되면 1회 실행)', () => {
-  const s = mk({ input: 'C2' }); place(s, 5.5, 5.5);
-  run(s, 1, { cx: 12.5, cy: 5.5 });
-  run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
-  let ev = run(s, 13, { cx: 12.5, cy: 5.5 });
-  const fireTick = ev.find((e) => e.type === 'fire').tick;
-  // 발사 직후 곧바로 클릭: 채취 0.18초 뒤에도 간격(0.30초)이 안 풀리므로 즉시 수락되지 않는다
-  ev = run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
-  assert.equal(s.hand.state, 'empty', '즉시 채취 시작 안 함');
-  assert.ok(ev.some((e) => e.type === 'hint' && e.reason === 'notReady'));
-  ev = run(s, 40, { cx: 12.5, cy: 5.5 });
-  const fires = ev.filter((e) => e.type === 'fire');
-  assert.equal(fires.length, 1, '선입력으로 1회만 실행');
-  assert.ok(fires[0].tick - fireTick >= 18, '발사 간격 0.30초 준수: ' + (fires[0].tick - fireTick));
-  assert.equal(s.hand.state, 'empty');
-  assert.equal(s.stats.shots, 2); assert.equal(floorCount(s), 398);
-});
-
-test('C2: 선입력 시간이 지나면 버려진다(늦은 자동 실행 없음)', () => {
-  const s = mk({ input: 'C2' }, { fireInterval: 0.45 }); place(s, 5.5, 5.5);
-  run(s, 1, { cx: 12.5, cy: 5.5 });
-  run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
-  run(s, 13, { cx: 12.5, cy: 5.5 });
+test('선입력 시간(0.15초)이 지나면 버려진다(늦은 자동 발사 없음)', () => {
+  const s = mk({}, { fireInterval: 0.60 }); place(s, 5.5, 5.5);
+  harvestAt(s, 6, 5);
+  run(s, 1, { cx: 9.5, cy: 5.5, lmb: true });
   assert.equal(s.stats.shots, 1);
-  run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });   // 간격 0.45초: 0.15초 선입력 안에 조건 불충족
-  run(s, 60, { cx: 12.5, cy: 5.5 });
-  assert.equal(s.stats.shots, 1); assert.equal(s.hand.state, 'empty'); assert.equal(floorCount(s), 399);
+  harvestAt(s, 5, 6);                              // 다시 든다(약 0.22초 경과, 대기 0.60초)
+  run(s, 1, { cx: 9.5, cy: 5.5, lmb: true });     // 대기 중 클릭: 0.15초 안에 풀리지 않는다
+  run(s, 60, { cx: 9.5, cy: 5.5 });
+  assert.equal(s.stats.shots, 1); assert.equal(s.hand.state, 'held'); assert.equal(floorCount(s), 398);
 });
 
 test('보유 중 발사 간격이 안 풀렸을 때의 클릭은 선입력으로 기억했다가 풀리면 발사', () => {
-  const s = mk({ input: 'A' }); place(s, 5.5, 5.5);
+  const s = mk(); place(s, 5.5, 5.5);
   harvestAt(s, 6, 5);
   run(s, 1, { cx: 9.5, cy: 5.5, lmb: true });
   const t0 = s.tick;
@@ -219,7 +176,7 @@ test('보유 중 발사 간격이 안 풀렸을 때의 클릭은 선입력으로
 });
 
 test('자동 후보: 커서가 사거리 안 유효 칸 위면 그 칸, 멀면 커서 쪽 사거리 끝 칸', () => {
-  const s = mk({ input: 'C1' }); place(s, 10.5, 10.5);
+  const s = mk(); place(s, 10.5, 10.5);
   assert.deepEqual(smartCandidate(s, 11.5, 11.5), { cx: 11, cy: 11 });
   assert.deepEqual(smartCandidate(s, 18.5, 10.5), { cx: 12, cy: 10 });
   assert.deepEqual(smartCandidate(s, 10.5, 2.5), { cx: 10, cy: 8 });
@@ -232,7 +189,7 @@ test('자동 후보: 커서가 사거리 안 유효 칸 위면 그 칸, 멀면 �
 });
 
 test('자동 후보: 이동 중에는 진행 방향 앞 칸이 후보가 되지 않는다', () => {
-  const s = mk({ input: 'C1' }); place(s, 10.5, 10.5);
+  const s = mk(); place(s, 10.5, 10.5);
   s.player.vx = 4.5;                             // 오른쪽으로 이동 중
   const c = smartCandidate(s, 12.5, 10.5);       // 커서도 오른쪽
   assert.ok(c.cy !== 10 || c.cx < 10, JSON.stringify(c));
@@ -241,7 +198,7 @@ test('자동 후보: 이동 중에는 진행 방향 앞 칸이 후보가 되지 
 });
 
 test('P1-T01 자동 채취 중 방향을 바꿔 대상이 진행 방향 앞에 놓이면 완료 시 취소(무소모, 대체 없음)', () => {
-  const s = mk({ input: 'C1' }); place(s, 10.5, 10.5);
+  const s = mk(); place(s, 10.5, 10.5);
   run(s, 1, { cx: 12.5, cy: 10.5 });
   assert.deepEqual(s.candidate, { cx: 12, cy: 10, auto: true });
   run(s, 1, { cx: 12.5, cy: 10.5, lmb: true });
@@ -253,18 +210,19 @@ test('P1-T01 자동 채취 중 방향을 바꿔 대상이 진행 방향 앞에 �
 });
 
 test('P1-T02 채취 중 사거리(허용 오차 포함)를 벗어나면 취소', () => {
-  const s = mk({ input: 'A' }, { harvestTime: 0.30 }); place(s, 10.5, 10.5);
+  const s = mk({}, { harvestTime: 0.30 }); place(s, 10.5, 10.5);
   run(s, 1, { cx: 12.5, cy: 10.5, e: true });
   const ev = run(s, 20, { mx: -1, cx: 12.5, cy: 10.5 });   // 반대로 1.3칸 이상 이동
   assert.ok(ev.some((e) => e.type === 'harvestCancel' && e.reason === 'range'));
   assert.equal(floorCount(s), 400);
 });
 
-test('P1-T05 일시정지·포커스 이탈: 예약 발사와 선입력이 사라지고 든 발판은 유지된다', () => {
-  const s = mk({ input: 'C2' }); place(s, 5.5, 5.5);
+test('P1-T05 일시정지·포커스 이탈: 선입력이 사라지고 든 발판은 유지된다', () => {
+  const s = mk(); place(s, 5.5, 5.5);
   run(s, 1, { cx: 12.5, cy: 5.5 });
-  run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
+  run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });   // 채취 시작
   run(s, 3, { cx: 12.5, cy: 5.5 });
+  run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });   // 채취 중 발사 선입력
   cancelPending(s);                              // 일시정지/포커스 이탈
   run(s, 40, { cx: 12.5, cy: 5.5 });
   assert.equal(s.stats.shots, 0);
@@ -272,7 +230,7 @@ test('P1-T05 일시정지·포커스 이탈: 예약 발사와 선입력이 사�
 });
 
 test('P1-T05 채취 중 추락하면 채취와 예약이 취소되고 자원 변화가 없다', () => {
-  const s = mk({ input: 'C2', fall: 'F2' }); place(s, 5.9, 5.5); carve(s, 6, 5);
+  const s = mk(); place(s, 5.9, 5.5); carve(s, 6, 5);
   run(s, 1, { cx: 5.5, cy: 9.5 });
   run(s, 1, { mx: 1, cx: 5.5, cy: 9.5, lmb: true });
   assert.equal(s.hand.state, 'harvesting');
@@ -284,14 +242,14 @@ test('P1-T05 채취 중 추락하면 채취와 예약이 취소되고 자원 변
 });
 
 test('HUD·미니맵 위 클릭(uiBlock)은 전투 입력이 되지 않는다', () => {
-  const s = mk({ input: 'C2' }); place(s, 5.5, 5.5);
+  const s = mk(); place(s, 5.5, 5.5);
   run(s, 1, { cx: 12.5, cy: 5.5 });
   run(s, 30, { cx: 12.5, cy: 5.5, lmb: true, e: true, rmb: true, uiBlock: true });
   assert.equal(s.hand.state, 'empty'); assert.equal(floorCount(s), 400);
 });
 
 test('고정(문턱)·비활성 칸은 채취할 수 없고 후보도 아니다', () => {
-  const s = mk({ input: 'C1' }); place(s, 10.5, 10.5);
+  const s = mk(); place(s, 10.5, 10.5);
   s.grid.fixed[10 * 20 + 12] = 1;
   assert.equal(harvestBlockReason(s, 12, 10, 0), 'fixed');
   const c = smartCandidate(s, 18.5, 10.5);
@@ -310,8 +268,8 @@ function fleeToEdge(s, cursor) {
   assert.ok(Math.abs(s.player.vx) > 4.49, '최고 속도');
 }
 
-test('D-01 C1: 강조된 자동 후보는 멀어지며 눌러도 채취가 시작된다', () => {
-  const s = mk({ input: 'C1' }); fleeToEdge(s, { cx: 15.5, cy: 10.5 });
+test('D-01 좌클릭: 강조된 자동 후보는 멀어지며 눌러도 채취가 시작된다', () => {
+  const s = mk(); fleeToEdge(s, { cx: 15.5, cy: 10.5 });
   assert.deepEqual(s.candidate, { cx: 12, cy: 10, auto: true });
   const ev = run(s, 1, { mx: -1, cx: 15.5, cy: 10.5, lmb: true }); // 달아나며 클릭
   assert.ok(distTo(s, 12, 10) > 2.0, '이 틱의 이동으로 2.0칸을 넘었다');
@@ -321,16 +279,9 @@ test('D-01 C1: 강조된 자동 후보는 멀어지며 눌러도 채취가 시�
   assert.equal(s.hand.state, 'held');
 });
 
-test('D-01 C2: 강조된 자동 후보는 멀어지며 눌러도 채취 후 발사된다', () => {
-  const s = mk({ input: 'C2' }); fleeToEdge(s, { cx: 15.5, cy: 10.5 });
-  const ev = run(s, 1, { mx: -1, cx: 15.5, cy: 10.5, lmb: true }).concat(run(s, HT + 2, { cx: 15.5, cy: 10.5 }));
-  assert.equal(ev.filter((e) => e.type === 'harvestFail').length, 0);
-  assert.equal(s.stats.shots, 1);
-});
-
-test('D-01 A: 강조된 커서 칸은 멀어지며 E를 눌러도 채취가 시작된다', () => {
-  const s = mk({ input: 'A' }); fleeToEdge(s, { cx: 12.5, cy: 10.5 });
-  assert.deepEqual(s.candidate, { cx: 12, cy: 10, auto: false });
+test('D-01 E: 강조된 칸을 커서로 가리키고 멀어지며 E를 눌러도 채취가 시작된다', () => {
+  const s = mk(); fleeToEdge(s, { cx: 12.5, cy: 10.5 });
+  assert.deepEqual(s.candidate, { cx: 12, cy: 10, auto: true });
   const ev = run(s, 1, { mx: -1, cx: 12.5, cy: 10.5, e: true });
   assert.ok(distTo(s, 12, 10) > 2.0);
   assert.equal(ev.filter((e) => e.type === 'harvestFail').length, 0);
@@ -349,16 +300,16 @@ test('D-01 설치: 가능으로 표시된 미리보기 칸은 멀어지며 우�
 });
 
 test('D-01 표시되지 않았던 칸에는 허용 오차가 없다: 사거리 2.0칸 규칙 유지', () => {
-  const s = mk({ input: 'A' }); place(s, 10.42, 10.5);        // (12,10)까지 2.08칸: 후보로 표시된 적 없음
+  const s = mk(); place(s, 10.42, 10.5);        // (12,10)까지 2.08칸: 후보로 표시된 적 없음
   run(s, 1, { cx: 12.5, cy: 10.5 });
-  assert.equal(s.candidate, null);
+  assert.ok(!(s.candidate.cx === 12 && s.candidate.cy === 10), '사거리 밖 칸은 강조되지 않는다');
   const ev = run(s, 1, { cx: 12.5, cy: 10.5, e: true });
   assert.ok(ev.some((e) => e.type === 'harvestFail' && e.reason === 'range'));
   assert.equal(s.hand.state, 'empty');
   // 표시가 갱신되어 후보가 아니게 된 뒤에는 거절한다
-  const s2 = mk({ input: 'A' }); fleeToEdge(s2, { cx: 12.5, cy: 10.5 });
+  const s2 = mk(); fleeToEdge(s2, { cx: 12.5, cy: 10.5 });
   run(s2, 1, { mx: -1, cx: 12.5, cy: 10.5 });
-  assert.equal(s2.candidate, null);
+  assert.ok(!(s2.candidate && s2.candidate.cx === 12 && s2.candidate.cy === 10));
   const ev2 = run(s2, 1, { mx: -1, cx: 12.5, cy: 10.5, e: true });
   assert.ok(ev2.some((e) => e.type === 'harvestFail' && e.reason === 'range'));
   assert.equal(s2.hand.state, 'empty');
@@ -366,9 +317,9 @@ test('D-01 표시되지 않았던 칸에는 허용 오차가 없다: 사거리 2
 
 // ---- 조정 1라운드: N-37 0.5 → 0.9 ----
 test('N-37 0.9: 사거리 끝의 칸을 누르고 최고 속도로 정반대로 달아나도 채취가 취소되지 않는다', () => {
-  for (const input of ['A', 'C1']) {
-    const s = mk({ input }); fleeToEdge(s, { cx: input === 'A' ? 12.5 : 15.5, cy: 10.5 });
-    const press = input === 'A' ? { e: true, cx: 12.5 } : { lmb: true, cx: 15.5 };
+  for (const input of ['E 정밀 채취', '좌클릭 자동 채취']) {
+    const s = mk(); fleeToEdge(s, { cx: input === 'E 정밀 채취' ? 12.5 : 15.5, cy: 10.5 });
+    const press = input === 'E 정밀 채취' ? { e: true, cx: 12.5 } : { lmb: true, cx: 15.5 };
     const ev = run(s, 1, Object.assign({ mx: -1, cy: 10.5 }, press)).concat(run(s, HT, { mx: -1, cx: press.cx, cy: 10.5 }));
     assert.equal(ev.filter((e) => e.type === 'harvestCancel').length, 0, input);
     assert.equal(s.hand.state, 'held', input);

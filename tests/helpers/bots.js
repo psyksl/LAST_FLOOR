@@ -1,6 +1,6 @@
 // 자동 시험용 봇. 사람 플레이가 아니다.
 import { isFloor } from '../../src/sim/grid.js';
-import { harvestBlockReason } from '../../src/sim/rules.js';
+import { modeSpec, SLOT_MODES } from '../../src/sim/rules.js';
 
 const DIRS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -44,11 +44,13 @@ function safeMove(state, threat) {
   return best;
 }
 
+const OUT = () => ({ mx: 0, my: 0, cx: 0, cy: 0, e: false, lmb: false, rmb: false, uiBlock: false, slot: 0, wheel: 0 });
+
 // 기본 봇: 가까운 적에게 던지고, 적이 가까우면 물러난다.
 export function basicBot(state, tickIdx) {
-  const p = state.player, h = state.hand, mode = state.preset.input;
+  const p = state.player, h = state.hand;
   const ne = nearestEnemy(state);
-  const out = { mx: 0, my: 0, cx: p.x + 3, cy: p.y, e: false, lmb: false, rmb: false, uiBlock: false };
+  const out = OUT(); out.cx = p.x + 3; out.cy = p.y;
   if (p.status !== 'alive') return out;
   const threat = ne && ne.d < 3.5;
   if (p.moveLock) return out;
@@ -56,32 +58,16 @@ export function basicBot(state, tickIdx) {
   if (threat) { out.mx = mv[0]; out.my = mv[1]; }
   const target = ne ? ne.e : null;
   const act = tickIdx % 3 === 0;                 // 사람처럼 입력 간격을 둔다
-  if (h.state === 'held') {
-    if (target) { out.cx = target.x; out.cy = target.y; if (act && ne.d < 9) out.lmb = true; }
-  } else if (h.state === 'empty' && target) {
-    if (mode === 'A' || mode === 'B') {
-      // 적 쪽의 채취 가능한 칸을 직접 가리킨다
-      let best = null, bd = Infinity;
-      for (let cy = Math.floor(p.y) - 2; cy <= Math.floor(p.y) + 2; cy++) {
-        for (let cx = Math.floor(p.x) - 2; cx <= Math.floor(p.x) + 2; cx++) {
-          if (harvestBlockReason(state, cx, cy, 0) !== '') continue;
-          const d = Math.hypot(cx + 0.5 - target.x, cy + 0.5 - target.y);
-          if (d < bd) { bd = d; best = { cx, cy }; }
-        }
-      }
-      if (best) { out.cx = best.cx + 0.5; out.cy = best.cy + 0.5; if (act) { if (mode === 'A') out.e = true; else out.lmb = true; } }
-    } else {
-      out.cx = target.x; out.cy = target.y;
-      if (act) out.lmb = true;
-    }
-  } else if (target) { out.cx = target.x; out.cy = target.y; }
+  if (target) { out.cx = target.x; out.cy = target.y; }
+  if (h.state === 'held') { if (target && act && ne.d < 9) out.lmb = true; }
+  else if (h.state === 'empty' && target && act) out.lmb = true;
   return out;
 }
 
 // 회피 전용 봇: 공격하지 않고 도망만 다닌다.
 export function evadeBot(state) {
   const p = state.player;
-  const out = { mx: 0, my: 0, cx: p.x + 3, cy: p.y, e: false, lmb: false, rmb: false, uiBlock: false };
+  const out = OUT(); out.cx = p.x + 3; out.cy = p.y;
   if (p.status !== 'alive' || p.moveLock) return out;
   const mv = safeMove(state, state.enemies.length > 0);
   out.mx = mv[0]; out.my = mv[1];
@@ -90,12 +76,14 @@ export function evadeBot(state) {
 
 // 이동 사격 봇: 계속 움직이며(구멍·벽·적을 피해), 이미 겨눈 적은 다시 쏘지 않는다.
 // 90초 런을 끝까지 돌려 보는 용도의 자동 입력이다. 사람 플레이가 아니다.
-export function makeKiteBot() {
+// style: 'normal' 일반 공격만 | 'skill' 가진 방식(회전 또는 관통)만 | 'smart' 조준선 위에 적이 둘 이상이면 가진 방식, 아니면 일반
+export function makeKiteBot(style) {
+  const sty = style || 'normal';
   const claims = new Map();           // 적 id → 그 적을 향한 발판이 도착할 때까지의 시각
   let lastDir = DIRS[0], tgtId = -1;
   return function kiteBot(state, tickIdx) {
-    const p = state.player, h = state.hand, g = state.grid, cfg = state.cfg, mode = state.preset.input;
-    const out = { mx: 0, my: 0, cx: p.x + 3, cy: p.y, e: false, lmb: false, rmb: false, uiBlock: false };
+    const p = state.player, h = state.hand, g = state.grid, cfg = state.cfg;
+    const out = OUT(); out.cx = p.x + 3; out.cy = p.y;
     if (p.status !== 'alive') return out;
     const fl = (x, y) => isFloor(g, Math.floor(x), Math.floor(y));
     // 이동
@@ -139,31 +127,34 @@ export function makeKiteBot() {
     }
     if (!target || td > 8.5) { tgtId = -1; return out; }
     tgtId = target.id;
-    const lead = td / cfg.projSpeed, dt = 1 / cfg.tickHz;
+    // 공격 방식 고르기(자동 입력)
+    const skill = state.owned.spin ? 'spin' : 'pierce';
+    let want = 'normal';
+    if (sty === 'skill') want = skill;
+    else if (sty === 'smart') {
+      const sp = modeSpec(cfg, skill), ux = (target.x - p.x) / td, uy = (target.y - p.y) / td;
+      let n = 0;
+      for (const e of state.enemies) {
+        const ox = e.x - p.x, oy = e.y - p.y, along = ox * ux + oy * uy;
+        if (along > 0 && along < sp.range && Math.abs(ox * uy - oy * ux) < sp.radius + e.r) n++;
+      }
+      if (n >= 2) want = skill;
+    }
+    if (want !== state.mode) out.slot = SLOT_MODES.indexOf(want);
+    const spec = modeSpec(cfg, state.mode);
+    const lead = td / spec.speed, dt = 1 / cfg.tickHz;
     const ax = target.x + (target.x - target.px) / dt * lead, ay = target.y + (target.y - target.py) / dt * lead;
     const act = tickIdx % 3 === 0;
-    const claim = (extra) => claims.set(target.id, state.time + extra + td / cfg.projSpeed + 0.12);
+    out.cx = ax; out.cy = ay;
     if (h.state === 'held') {
-      out.cx = ax; out.cy = ay;
-      if (act && state.time >= state.fireReadyAt && state.tiles[h.tileId].lastTick < state.tick + 1) { out.lmb = true; claim(0); }
-    } else if (h.state === 'empty') {
-      if (mode === 'A' || mode === 'B') {
-        const len = Math.hypot(out.mx, out.my) || 1, ux = out.mx / len, uy = out.my / len;
-        let best = null, bd = Infinity;
-        for (let cy = Math.floor(p.y) - 2; cy <= Math.floor(p.y) + 2; cy++) {
-          for (let cx = Math.floor(p.x) - 2; cx <= Math.floor(p.x) + 2; cx++) {
-            if (harvestBlockReason(state, cx, cy, 0) !== '') continue;
-            if ((out.mx || out.my) && (cx + 0.5 - p.x) * ux + (cy + 0.5 - p.y) * uy > 0.2) continue;   // 가는 길은 파지 않는다
-            const d = Math.hypot(cx + 0.5 - target.x, cy + 0.5 - target.y);
-            if (d < bd) { bd = d; best = { cx, cy }; }
-          }
-        }
-        if (best) { out.cx = best.cx + 0.5; out.cy = best.cy + 0.5; if (act) { if (mode === 'A') out.e = true; else out.lmb = true; } }
-      } else {
-        out.cx = ax; out.cy = ay;
-        if (act && state.candidate) { out.lmb = true; if (mode === 'C2') claim(cfg.harvestTime + 0.05); }
+      if (act && td <= spec.range - 0.5 && state.time >= state.fireReadyAt && state.tiles[h.tileId].lastTick < state.tick + 1) {
+        out.lmb = true;
+        // 이 한 발로 죽을 적만 "이미 겨눈 적"으로 기억한다(여러 발이 필요한 적은 계속 쏜다)
+        if (target.hp <= spec.dmg[0]) claims.set(target.id, state.time + td / spec.speed + 0.12);
       }
-    } else { out.cx = ax; out.cy = ay; }
+    } else if (h.state === 'empty') {
+      if (act && state.candidate) out.lmb = true;
+    }
     return out;
   };
 }

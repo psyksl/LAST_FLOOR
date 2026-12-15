@@ -34,7 +34,15 @@ export function checkInvariants(state) {
   if (!isFinite(p.x) || !isFinite(p.y)) v.push('player NaN');
   if (p.x < cfg.playerRadius - 1e-6 || p.y < cfg.playerRadius - 1e-6 || p.x > cfg.mapW - cfg.playerRadius + 1e-6 || p.y > cfg.mapH - cfg.playerRadius + 1e-6) v.push('player outside arena');
   if (state.enemies.length > cfg.enemyCap) v.push('enemy cap exceeded');
-  for (const e of state.enemies) if (!isFinite(e.x) || !isFinite(e.y)) v.push('enemy NaN');
+  for (const e of state.enemies) {
+    if (!isFinite(e.x) || !isFinite(e.y)) v.push('enemy NaN');
+    if (!(e.speed < cfg.playerSpeed)) v.push('enemy type speed >= player speed (' + e.type + ')');
+  }
+  for (const q of state.projectiles) {
+    if (q.hitIds.length > q.maxHits || new Set(q.hitIds).size !== q.hitIds.length) v.push('projectile hit count/duplicate');
+    if (state.tiles[q.tileId].state !== 'IN_FLIGHT') v.push('projectile tile not IN_FLIGHT');
+  }
+  if (!state.owned[state.mode]) v.push('current mode not owned ' + state.mode);
   if (state.stats.maxEnemySpeed >= cfg.playerSpeed - 1e-9) v.push('enemy speed >= player speed');
   if (state.stats.maxPlayerSpeed > cfg.playerSpeed + 1e-6) v.push('player overspeed');
   return v;
@@ -88,19 +96,29 @@ export function buildSummary(state, buildId) {
   const t = state.time, mins = t / 60;
   const floor = floorCount(state);
   const reasonText = { time: '90초 완주', hp: 'HP 0', fall: '추락', '': '진행 중(중단)' }[state.overReason] || state.overReason;
+  const MODE_KO = { normal: '일반', spin: '회전', pierce: '관통' };
+  const modeLine = (m) => {
+    const b = s.byMode[m];
+    if (!state.owned[m]) return MODE_KO[m] + ' 없음';
+    return MODE_KO[m] + ' 투척 ' + b.shots + (s.shots > 0 ? ' (' + Math.round(100 * b.shots / s.shots) + '%)' : '') + ' · 맞힌 횟수 ' + b.hits +
+      ' · 처치 ' + b.kills + ' · 한 장당 처치 ' + (b.shots > 0 ? (b.kills / b.shots).toFixed(2) : '-');
+  };
+  const shotsHit = s.byMode.normal.shotsHit + s.byMode.spin.shotsHit + s.byMode.pierce.shotsHit;
   const med = median(s.cycleTimes);
   const perMin = (n) => (mins > 0 ? (n / mins).toFixed(1) : '-');
   const selfFalls = s.falls.filter((f) => f.selfRecent).length;
   const lines = [
     'LAST FLOOR ' + buildId + ' 측정 요약',
-    '프리셋: 입력 ' + pr.input + ' / 카메라 ' + pr.camera + ' / 추락 ' + pr.fall +
-      ' / 구멍 감속 ' + (pr.holeSlow ? '켬' : '끔') + ' / 지형 시나리오 ' + (pr.terrain ? '켬' : '끔') +
-      ' / ' + (pr.mode === 'slice' ? '90초 런' : '연습'),
+    '설정: ' + (pr.mode === 'slice' ? '90초 런' : '연습') + ' / 시작 공격 일반 + ' + MODE_KO[pr.startSkill] +
+      ' / 구멍 감속 ' + (pr.holeSlow ? '켬' : '끔') + (pr.terrain ? ' / 지형 시나리오(자체 QA용) 켬' : ''),
     '결과: ' + reasonText + ' / 생존 ' + t.toFixed(1) + '초' + (pr.mode !== 'slice' || state.completed ? '' : ' (90초 완주 아님)') + ' / 남은 HP ' + Math.round(state.player.hp),
-    '처치 ' + s.kills + ' (분당 ' + perMin(s.kills) + ') / 등장 ' + s.spawned,
-    '발사 ' + s.shots + ' (분당 ' + perMin(s.shots) + ') / 명중 ' + s.hits + ' / 빗나감 ' + s.misses +
-      ' / 명중률 ' + (s.hits + s.misses > 0 ? Math.round(100 * s.hits / (s.hits + s.misses)) + '%' : '-'),
-    '발판당 처치 ' + (s.shots > 0 ? (s.kills / s.shots).toFixed(2) : 'N/A'),
+    '처치 ' + s.kills + ' (분당 ' + perMin(s.kills) + ') / 등장 ' + s.spawned +
+      ' / 종류별 처치/등장: 일반 ' + s.killsByType.normal + '/' + s.spawnedByType.normal + ', 고속 ' + s.killsByType.fast + '/' + s.spawnedByType.fast +
+      ', 중장갑 ' + s.killsByType.heavy + '/' + s.spawnedByType.heavy,
+    '발사 ' + s.shots + ' (분당 ' + perMin(s.shots) + ') / 한 마리 이상 맞힌 발사 ' + shotsHit + ' / 빗나감 ' + s.misses +
+      ' / 명중률 ' + (shotsHit + s.misses > 0 ? Math.round(100 * shotsHit / (shotsHit + s.misses)) + '%' : '-') + ' / 맞힌 횟수 합계 ' + s.hits,
+    '발판 한 장당 처치 ' + (s.shots > 0 ? (s.kills / s.shots).toFixed(2) : 'N/A') + ' / 한 발로 2마리 이상 처치 ' + s.multiKillShots + '회 (최대 ' + s.bestMultiKill + '마리) / 방식 전환 ' + s.modeSwitches + '회',
+    '방식별: ' + modeLine('normal') + ' | ' + modeLine('spin') + ' | ' + modeLine('pierce'),
     '채취 ' + (s.harvestManual + s.harvestAuto) + ' (정밀 ' + s.harvestManual + ', 자동 ' + s.harvestAuto + ')' +
       ' / 실패 ' + fmtCounts(s.harvestFails) + ' / 취소 ' + fmtCounts(s.harvestCancels),
     '설치 ' + s.places + ' / 설치 실패 ' + fmtCounts(s.placeFails) + ' / 되돌린 채취 ' + s.undoneHarvests,

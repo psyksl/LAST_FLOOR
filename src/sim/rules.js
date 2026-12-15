@@ -95,3 +95,41 @@ export function findRespawnCell(g, lsx, lsy) {
   }
   return null;
 }
+
+// ---------- 공격 방식과 적 종류 (P2_PLAN 4.2, 4.3) ----------
+// 슬롯 번호(1~5) → 공격 방식. 3번과 5번은 P2에 없는 칸이다.
+export const SLOT_MODES = [null, 'normal', 'spin', null, 'pierce', null];
+export const MODE_ORDER = ['normal', 'spin', 'pierce'];
+
+// 발사하는 순간에 발판에 기록할 값. dmg[i] = i번째로 맞은 적이 받는 피해.
+export function modeSpec(cfg, mode) {
+  if (mode === 'spin') {
+    const dmg = [];
+    for (let i = 0; i < cfg.spinMaxHits; i++) dmg.push(cfg.spinDamage);
+    return { dmg, radius: cfg.spinRadius, speed: cfg.spinSpeed, range: cfg.spinRange, interval: cfg.spinInterval };
+  }
+  if (mode === 'pierce') {
+    return { dmg: [cfg.pierceDmg1, cfg.pierceDmg2, cfg.pierceDmg3, cfg.pierceDmg4],
+      radius: cfg.pierceRadius, speed: cfg.pierceSpeed, range: cfg.pierceRange, interval: cfg.pierceInterval };
+  }
+  return { dmg: [cfg.projDamage], radius: cfg.projRadius, speed: cfg.projSpeed, range: cfg.projRange, interval: cfg.fireInterval };
+}
+
+// 적 종류별 수치. 속도에는 안전 상한을 건다(어떤 설정에서도 플레이어보다 느리다).
+export function enemySpec(cfg, type) {
+  let hp = cfg.enemyHp, contact = cfg.contactDamage, r = cfg.enemyRadius, speed = cfg.playerSpeed * cfg.enemySpeedPct / 100;
+  if (type === 'fast') { hp = cfg.fastHp; contact = cfg.fastContact; r = cfg.fastRadius; speed = cfg.fastSpeed; }
+  else if (type === 'heavy') { hp = cfg.heavyHp; contact = cfg.heavyContact; r = cfg.heavyRadius; speed = cfg.heavySpeed; }
+  return { hp, contact, r, speed: Math.min(speed, cfg.playerSpeed * cfg.enemySpeedCapPct / 100) };
+}
+
+// 시험 런의 시각 t에 등장할 적 종류. u는 0 이상 1 미만의 난수.
+export function enemyTypeAt(cfg, t, u) {
+  let fast = 0, heavy = 0;
+  if (t >= cfg.mixT2) { fast = cfg.mixFast3; heavy = cfg.mixHeavy3; }
+  else if (t >= cfg.mixT1) fast = cfg.mixFast2;
+  const k = u * 100;
+  if (k < heavy) return 'heavy';
+  if (k < heavy + fast) return 'fast';
+  return 'normal';
+}

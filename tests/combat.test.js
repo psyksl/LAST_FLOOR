@@ -11,7 +11,7 @@ function hold(s, cx, cy) { run(s, 1, { cx: cx + 0.5, cy: cy + 0.5, e: true }); r
 test('T08 직선 투척: 한 장만 소모, 첫 적에서 종료, 처치 1회', () => {
   const s = mk(); place(s, 5.5, 5.5);
   const e1 = addEnemy(s, 9.5, 5.5); addEnemy(s, 11.5, 5.5);
-  s.cfg = makeConfig({ enemySpeedPct: 0.0001 });
+  for (const e of s.enemies) e.speed = 0;   // 적을 세워 둔다
   hold(s, 5, 6);
   const ev = run(s, 1, { cx: 12, cy: 5.5, lmb: true }).concat(run(s, 40, { cx: 12, cy: 5.5 }));
   assert.equal(s.stats.shots, 1); assert.equal(s.stats.hits, 1); assert.equal(s.stats.kills, 1);
@@ -86,7 +86,7 @@ test('1칸 폭 다리 위에서 적 3마리가 막아도 통과할 수 있다(�
   const s = mk(); place(s, 5.5, 10.5);
   for (let cx = 6; cx <= 12; cx++) { carve(s, cx, 9); carve(s, cx, 11); }
   addEnemy(s, 8.5, 10.5); addEnemy(s, 9.0, 10.5); addEnemy(s, 9.5, 10.5);
-  s.cfg = makeConfig({ enemySpeedPct: 0.0001 });
+  for (const e of s.enemies) e.speed = 0;   // 적을 세워 둔다
   run(s, 200, { mx: 1 });
   assert.ok(s.player.x > 13, 'x ' + s.player.x);
   assert.equal(s.stats.falls.length, 0);
@@ -150,11 +150,11 @@ test('P1-T13 스폰 일정: 같은 시드면 같고, 플레이 내용과 무관�
   }
   assert.notDeepEqual(buildSpawnSchedule(makeConfig({ seed: 7 })).map((s) => s.door), a.map((s) => s.door));
   // 서로 다르게 플레이해도 스폰 시각과 문이 같다
-  const s1 = createState(cfg, makePreset({ input: 'C2' })), s2 = createState(cfg, makePreset({ input: 'A' }));
+  const s1 = createState(cfg, makePreset({ startSkill: 'spin' })), s2 = createState(cfg, makePreset({ startSkill: 'pierce' }));
   const log1 = [], log2 = [];
   for (let i = 0; i < 1200; i++) {
-    for (const e of step(s1, inp({ mx: 1, cx: 3, cy: 3, lmb: i % 9 === 0 }))) if (e.type === 'spawn') log1.push([s1.tick, e.door]);
-    for (const e of step(s2, inp({ my: -1 }))) if (e.type === 'spawn') log2.push([s2.tick, e.door]);
+    for (const e of step(s1, inp({ mx: 1, cx: 3, cy: 3, lmb: i % 9 === 0, slot: i % 50 === 0 ? 2 : 0 }))) if (e.type === 'spawn') log1.push([s1.tick, e.door, e.enemy]);
+    for (const e of step(s2, inp({ my: -1 }))) if (e.type === 'spawn') log2.push([s2.tick, e.door, e.enemy]);
     if (s1.over || s2.over) break;
   }
   const n = Math.min(log1.length, log2.length);
@@ -167,14 +167,14 @@ test('P1-T13 스폰 일정: 같은 시드면 같고, 플레이 내용과 무관�
 });
 
 test('동시 적 상한 40을 넘지 않고, 상한이면 대기했다가 순서대로 등장', () => {
-  const s = createState(makeConfig({ enemyCap: 3, contactDamage: 0 }), makePreset());
+  const s = createState(makeConfig({ enemyCap: 3, contactDamage: 0, fastContact: 0, heavyContact: 0 }), makePreset());
   run(s, 60 * 30, { mx: 0 });
   assert.equal(s.enemies.length, 3);
   assert.equal(s.stats.spawned, 3);
 });
 
 test('90초가 되면 완주로 끝난다. 사망한 런은 완주로 기록하지 않는다', () => {
-  const s = createState(makeConfig({ contactDamage: 0 }), makePreset());
+  const s = createState(makeConfig({ contactDamage: 0, fastContact: 0, heavyContact: 0 }), makePreset());
   run(s, 60 * 90 + 5, {});
   assert.equal(s.over, true); assert.equal(s.overReason, 'time'); assert.equal(s.completed, true);
   assert.ok(Math.abs(s.time - 90) < 0.02);
@@ -184,7 +184,7 @@ test('90초가 되면 완주로 끝난다. 사망한 런은 완주로 기록하�
 });
 
 test('적은 문 안쪽으로 곧게 들어온 뒤 추적한다(벽을 가로지르지 않음)', () => {
-  const s = createState(makeConfig({ contactDamage: 0 }), makePreset({ startCx: 1, startCy: 18 }));
+  const s = createState(makeConfig({ contactDamage: 0, fastContact: 0, heavyContact: 0 }), makePreset({ startCx: 1, startCy: 18 }));
   for (let i = 0; i < 400; i++) {
     step(s, inp({}));
     for (const e of s.enemies) {

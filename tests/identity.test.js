@@ -12,7 +12,7 @@ import { IDENTITY_RUNS, makeScriptedInput, decodeLog, playRun } from './helpers/
 const golden = JSON.parse(readFileSync(new URL('./golden/b2_identity.json', import.meta.url), 'utf8'));
 const api = { makeConfig, makePreset, createState, step };
 // 새 빌드에서 p1-b2와 같은 조건을 만드는 설정: 적 종류를 일반만으로 한다. 공격 방식은 입력에 전환이 없으므로 일반 그대로다.
-export const B2_EQUIV_CFG = {};
+export const B2_EQUIV_CFG = { mixFast2: 0, mixFast3: 0, mixHeavy3: 0 };
 
 for (const run of IDENTITY_RUNS) {
   test('T-A00 p1-b2 동일성: ' + run.name, () => {
@@ -21,7 +21,7 @@ for (const run of IDENTITY_RUNS) {
     let inputFn;
     if (run.kind === 'log') { const log = decodeLog(g.log); inputFn = (st, i) => log[i]; }
     else inputFn = makeScriptedInput(run.seed, run.opt);
-    const r = playRun(api, Object.assign({}, run.cfg, B2_EQUIV_CFG), Object.assign({ mode: 'slice', input: 'C1' }, run.preset), inputFn, run.kind === 'log' ? g.ticks : (run.ticks || 60 * 95));
+    const r = playRun(api, Object.assign({}, run.cfg, B2_EQUIV_CFG), Object.assign({ mode: 'slice' }, run.preset), inputFn, run.kind === 'log' ? g.ticks : (run.ticks || 60 * 95));
     for (let k = 0; k < g.checks.length; k++) assert.equal(r.checks[k], g.checks[k], (k + 1) * 300 + '틱 시점의 규칙 상태가 p1-b2와 다르다');
     assert.deepEqual(r.brief, g.brief);
     assert.deepEqual(r.events, g.events);
