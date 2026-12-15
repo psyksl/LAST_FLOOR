@@ -2,36 +2,33 @@
 // 게임 규칙은 sim/에만 있고, 여기서는 입력을 틱에 전달하고 결과를 그린다.
 import { BUILD_ID, DEFAULT_CONFIG, makeConfig, makePreset } from './config.js';
 import { createState } from './sim/state.js';
-import { step, cancelPending } from './sim/step.js';
+import { step, cancelPending, makeEnemy } from './sim/step.js';
 import { checkInvariants, floorCount, buildSummary } from './sim/metrics.js';
 import { isFloor } from './sim/grid.js';
 import { makeLoop, consumeFrame, loopAlpha } from './loop.js';
 import { makeCamera, screenToWorld, worldToScreen, hudLayout, pointInRects } from './render/camera.js';
-import { drawWorld, drawHud, drawStartPick, HINT_TEXT } from './render/draw.js';
-import { makeAudio, audioUnlock, sfxThrow, sfxHit, sfxFall } from './render/audio.js';
+import { drawWorld, drawHud, drawStartPick, HINT_TEXT, MODE_NAME, ENEMY_COLOR } from './render/draw.js';
+import { makeAudio, audioUnlock, sfxThrow, sfxHit, sfxHitHeavy, sfxKill, sfxFall, sfxHarvest, sfxPlace, sfxHurt, sfxSwitch } from './render/audio.js';
 import { createInput, inputClear, inputPoll } from './input/input.js';
 
 const RESULT_TITLE = { time: '90초 완주', hp: '패배 · HP 0', fall: '패배 · 추락', '': '중단' };
 const OPTION_HELP = {
-  mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 90초를 버티면 완주입니다.' },
-  input: {
-    A: 'E로 커서 칸을 채취하고 좌클릭으로 던집니다. (기획 원안)',
-    C1: '좌클릭하면 흰 테두리로 강조된 칸을 자동으로 채취합니다. 한 번 더 좌클릭하면 던집니다.',
-    C2: '좌클릭 한 번으로 강조된 칸을 채취해서 바로 던집니다. 들고 다니려면 E로 채취합니다.',
-    B: '좌클릭으로 커서 칸을 채취하고 한 번 더 좌클릭해서 던집니다. (선택 비교)',
+  mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락, 공격 방식을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 30초부터 고속 적, 60초부터 중장갑 적이 섞입니다. 90초를 버티면 완주입니다.' },
+  startSkill: {
+    spin: '일반(1번) + 회전(2번). 회전은 폭이 넓어 뭉친 적 여럿을 한 번에 맞힙니다. 피해 65, 최대 4마리, 사거리 7칸.',
+    pierce: '일반(1번) + 관통(4번). 관통은 좁지만 멀리 가고 줄지어 선 적을 꿰뚫습니다. 피해 75→70→65→60, 최대 4마리, 사거리 10칸.',
   },
-  camera: { K1: '플레이어를 따라가며 16×9칸을 보여 줍니다.', K2: '플레이어를 따라가되 더 넓게 봅니다. 가로는 경기장 전체, 세로는 12칸입니다. (조정 1라운드에서 추가)', K3: '경기장 전체를 한 화면에 고정해서 보여 줍니다.' },
-  fall: { F2: '떨어지면 최대 체력의 35%를 잃고 직전 위치로 돌아옵니다.', F1: '떨어지면 그 자리에서 런이 끝납니다. (기획 원안)' },
-  start: { fixed: '맵 중앙 (9,9)에서 시작합니다. 비교 런은 이쪽을 권장합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
+  start: { fixed: '맵 중앙 (9,9)에서 시작합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
 };
 
 const app = {
   ui: 'menu',             // 'menu' | 'pick' | 'playing' | 'ending' | 'paused' | 'result'
-  sel: { mode: 'practice', input: 'A', camera: 'K1', fall: 'F2', holeSlow: false, terrain: false, start: 'fixed' },
+  sel: { mode: 'slice', startSkill: 'spin', holeSlow: false, terrain: false, start: 'fixed' },
   cfgOverrides: {}, cfg: makeConfig(),
   state: null, cam: null, layout: null,
   loop: null, input: null, audio: makeAudio(),
-  fx: { particles: [], hints: [], ghosts: [], hurtFlash: 0, deathFade: 0, shake: 0 },
+  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], recoil: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
+  shakeOn: true,
   vw: 1280, vh: 720, dpr: 1,
   lastT: null, animT: 0, endAt: 0, debug: false, hover: null,
   frames: { n: 0, sum: 0, max: 0, over20: 0, over34: 0 },
@@ -51,22 +48,21 @@ function resizeStage() {
   relayout();
 }
 function relayout() {
-  app.layout = hudLayout(app.vw, app.vh, app.cfg, app.state ? app.state.preset.camera : app.sel.camera);
+  app.layout = hudLayout(app.vw, app.vh, app.cfg);
 }
 
 // ---------- 런 시작·종료 ----------
 function currentPresetObj(startCx, startCy) {
   const s = app.sel;
   return makePreset({
-    mode: s.mode, input: s.input, camera: s.camera, fall: s.fall,
-    holeSlow: !!s.holeSlow, terrain: !!s.terrain,
+    mode: s.mode, startSkill: s.startSkill, holeSlow: !!s.holeSlow, terrain: !!s.terrain,
     startCx: startCx == null ? null : startCx, startCy: startCy == null ? null : startCy,
   });
 }
 function resetFx() {
   const fx = app.fx;
-  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0;
-  fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0;
+  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.recoil.clear();
+  fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0; fx.holdHint = 0; fx.holdHintShown = false;
 }
 function beginRun(startCx, startCy) {
   app.cfg = makeConfig(app.cfgOverrides);
@@ -171,6 +167,7 @@ function refreshMenu() {
   for (const c of dom.menu.querySelectorAll('input[type=checkbox]')) c.checked = !!app.sel[c.getAttribute('data-key')];
   const slice = app.sel.mode === 'slice';
   dom.holeSlowRow.classList.toggle('off', !slice);
+  dom.chkShake.checked = app.shakeOn;
 }
 function wireMenu() {
   dom.menu.addEventListener('click', (ev) => {
@@ -183,6 +180,7 @@ function wireMenu() {
   for (const c of dom.menu.querySelectorAll('input[type=checkbox]')) {
     c.addEventListener('change', () => { app.sel[c.getAttribute('data-key')] = c.checked; refreshMenu(); });
   }
+  dom.chkShake.addEventListener('change', () => { app.shakeOn = dom.chkShake.checked; });
   dom.btnStart.addEventListener('click', startFromMenu);
   dom.btnResume.addEventListener('click', resumeRun);
   dom.btnPauseRestart.addEventListener('click', restartSame);
@@ -194,23 +192,23 @@ function wireMenu() {
 }
 
 // ---------- 입력 처리 ----------
-function onKeyGlobal(code) {
+function onKeyGlobal(fn) {          // fn = 기능 이름(input.js의 KEYMAP)
   audioUnlock(app.audio);
-  if (code === 'KeyM') { app.audio.muted = !app.audio.muted; return true; }
-  if (code === 'Tab' || code === 'F1') { app.debug = !app.debug; return true; }
+  if (fn === 'mute') { app.audio.muted = !app.audio.muted; return true; }
+  if (fn === 'debug') { app.debug = !app.debug; return true; }
   const ui = app.ui;
   if (ui === 'menu') {
-    if (code === 'Enter' || code === 'NumpadEnter') { startFromMenu(); return true; }
+    if (fn === 'confirm') { startFromMenu(); return true; }
   } else if (ui === 'pick') {
-    if (code === 'Escape') { setUi('menu'); return true; }
+    if (fn === 'pause') { setUi('menu'); return true; }
   } else if (ui === 'playing') {
-    if (code === 'Escape' || code === 'KeyP') { pauseRun(); return true; }
+    if (fn === 'pause') { pauseRun(); return true; }
   } else if (ui === 'paused') {
-    if (code === 'Escape' || code === 'KeyP') { resumeRun(); return true; }
-    if (code === 'KeyR') { restartSame(); return true; }
+    if (fn === 'pause') { resumeRun(); return true; }
+    if (fn === 'restart') { restartSame(); return true; }
   } else if (ui === 'result') {
-    if (code === 'KeyR' || code === 'Enter' || code === 'NumpadEnter') { restartSame(); return true; }
-    if (code === 'Escape') { setUi('menu'); return true; }
+    if (fn === 'restart' || fn === 'confirm') { restartSame(); return true; }
+    if (fn === 'pause') { setUi('menu'); return true; }
   }
   return false;
 }
@@ -236,36 +234,63 @@ function onMouseDownGlobal(button, x, y) {
 
 // ---------- 연출(판정과 무관) ----------
 function addHint(reason) {
-  const text = HINT_TEXT[reason];
+  const isMode = reason.slice(0, 5) === 'mode:';          // 방식 전환 알림은 한 줄만 유지한다
+  const text = isMode ? '공격 방식: ' + MODE_NAME[reason.slice(5)] : HINT_TEXT[reason];
   if (!text) return;
   const hints = app.fx.hints;
+  if (isMode) for (let i = hints.length - 1; i >= 0; i--) if (hints[i].mode) hints.splice(i, 1);
   for (const h of hints) if (h.text === text) { h.age = 0; return; }
-  hints.push({ text, age: 0, life: 1.1, warn: true });
+  hints.push({ text, age: 0, life: isMode ? 0.8 : 1.1, warn: !isMode, mode: isMode });
   if (hints.length > 3) hints.shift();
 }
-function burst(x, y, n, color, speed, size, life, delay) {
+// 장식 조각. tri = 세모(처치 조각), dir = 날아가는 쪽으로 치우침
+function burst(x, y, n, color, speed, size, life, delay, tri, dx, dy) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, s = speed * (0.35 + 0.65 * Math.random());
-    app.fx.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: life * (0.6 + 0.4 * Math.random()), size, color, delay: delay || 0 });
+    app.fx.particles.push({ x, y, vx: Math.cos(a) * s + (dx || 0) * speed * 0.6, vy: Math.sin(a) * s + (dy || 0) * speed * 0.6, age: 0, life: life * (0.6 + 0.4 * Math.random()), size, color, delay: delay || 0,
+      tri: !!tri, rot: a, vr: (Math.random() - 0.5) * 20 });
   }
   if (app.fx.particles.length > 400) app.fx.particles.splice(0, app.fx.particles.length - 400);
 }
 function onSimEvents(events) {
-  const fx = app.fx, A = app.audio, stop = app.cfg.hitStopMs / 1000;
+  const fx = app.fx, A = app.audio, c = app.cfg;
+  const stopOf = (ms) => Math.min(80, Math.max(0, ms)) / 1000;      // 정지 표현은 0~80ms 범위
   for (const ev of events) {
     switch (ev.type) {
-      case 'fire': sfxThrow(A); break;
-      case 'hit': sfxHit(A, false); fx.shake = Math.max(fx.shake, 0.6); burst(ev.x, ev.y, 5, '#ffd9c9', 3.2, 0.10, 0.22, 0); break;
-      case 'kill':
-        sfxHit(A, true); fx.shake = 1;
-        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop });          // 시각 전용 정지(히트 스톱)
-        burst(ev.x, ev.y, 12, '#ff8a66', 4.6, 0.13, 0.36, stop);
-        burst(ev.x, ev.y, 5, '#ffffff', 2.6, 0.08, 0.24, stop);
+      case 'fire': sfxThrow(A, ev.mode); break;
+      case 'hit': {
+        const stop = stopOf(c.hitStopHitMs), er = app.state.enemies.find((e) => e.id === ev.id);
+        if (ev.enemy === 'heavy') sfxHitHeavy(A); else sfxHit(A);
+        fx.shake = Math.max(fx.shake, 0.6);
+        fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.14 });
+        const ix = ev.x - ev.dx * (er ? er.r : 0.3), iy = ev.y - ev.dy * (er ? er.r : 0.3);   // 맞은 쪽 가장자리
+        fx.ghosts.push({ x: ix, y: iy, age: 0, life: stop });
+        fx.rings.push({ x: ix, y: iy, age: -stop, life: 0.16, r0: 0.12, r1: 0.55, rgb: '255,235,215' });
+        burst(ix, iy, 5, '#ffd9c9', 3.2, 0.10, 0.22, stop, false, -ev.dx, -ev.dy);
         break;
+      }
+      case 'kill': {
+        const multi = ev.chain >= 2, stop = stopOf(multi ? c.hitStopMultiMs : c.hitStopMs), col = ENEMY_COLOR[ev.enemy];
+        const r = ev.enemy === 'heavy' ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
+        sfxKill(A, ev.chain); fx.shake = 1;
+        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 잔상만 잠깐 멈춰 보인다
+        fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.22, r0: r, r1: r + (multi ? 1.0 : 0.7), rgb: '255,200,170' });
+        burst(ev.x, ev.y, ev.enemy === 'heavy' ? 14 : 9, col[0], 5.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
+        burst(ev.x, ev.y, 4, col[1], 3.4, r * 0.34, 0.36, stop, true, ev.dx, ev.dy);
+        burst(ev.x, ev.y, 4, '#ffffff', 2.6, 0.08, 0.24, stop, false);
+        if (multi) fx.texts.push({ x: ev.x, y: ev.y, text: '×' + ev.chain, age: 0, life: 0.8 });
+        break;
+      }
       case 'miss': burst(ev.x, ev.y, 4, '#a9c0d8', 2.0, 0.09, 0.22, 0); break;
-      case 'place': burst(ev.cx + 0.5, ev.cy + 0.5, 6, '#42C77A', 2.2, 0.08, 0.25, 0); break;
-      case 'hurt': fx.hurtFlash = 1; fx.shake = Math.max(fx.shake, 0.8); break;
+      case 'projEnd': burst(ev.x, ev.y, 3, '#a9c0d8', 1.6, 0.08, 0.18, 0); break;
+      case 'harvestDone':
+        sfxHarvest(A);
+        if (!fx.holdHintShown) { fx.holdHintShown = true; fx.holdHint = 3.2; }        // 발판을 처음 들었을 때 한 번
+        break;
+      case 'place': sfxPlace(A); burst(ev.cx + 0.5, ev.cy + 0.5, 6, '#42C77A', 2.2, 0.08, 0.25, 0); break;
+      case 'hurt': sfxHurt(A); fx.hurtFlash = 1; fx.shake = Math.max(fx.shake, 0.8); break;
       case 'fall': sfxFall(A); fx.shake = 1; break;
+      case 'modeSwitch': sfxSwitch(A); addHint('mode:' + ev.mode); break;
       case 'harvestFail': case 'harvestCancel': case 'placeFail': case 'hint': addHint(ev.reason); break;
       case 'over': if (ev.reason !== 'time') fx.deathFade = 1; break;
       default: break;
@@ -280,10 +305,13 @@ function updateFx(dt) {
     q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.92; q.vy *= 0.92;
     if (q.age >= q.life) fx.particles.splice(i, 1);
   }
-  for (let i = fx.hints.length - 1; i >= 0; i--) { fx.hints[i].age += dt; if (fx.hints[i].age >= fx.hints[i].life) fx.hints.splice(i, 1); }
-  for (let i = fx.ghosts.length - 1; i >= 0; i--) { fx.ghosts[i].age += dt; if (fx.ghosts[i].age >= fx.ghosts[i].life) fx.ghosts.splice(i, 1); }
+  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts]) {
+    for (let i = list.length - 1; i >= 0; i--) { list[i].age += dt; if (list[i].age >= list[i].life) list.splice(i, 1); }
+  }
+  for (const [id, rc] of fx.recoil) { rc.age += dt; if (rc.age >= rc.life) fx.recoil.delete(id); }
   fx.hurtFlash = Math.max(0, fx.hurtFlash - dt / 0.35);
   fx.shake = Math.max(0, fx.shake - dt / 0.12);
+  fx.holdHint = Math.max(0, fx.holdHint - dt);
   if (fx.deathFade > 0) fx.deathFade = Math.max(0, fx.deathFade - dt / 0.5);
 }
 
@@ -300,7 +328,7 @@ function advance(frameDt) {
   const n = consumeFrame(app.loop, frameDt);
   for (let i = 0; i < n; i++) {
     const raw = inputPoll(I), w = cursorWorld();
-    const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false });
+    const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
     onSimEvents(events);
     if (st.tick % 30 === 0 || st.over) {
       const v = checkInvariants(st);
@@ -328,7 +356,7 @@ function debugLines() {
     BUILD_ID + ' · tick ' + st.tick + ' · t ' + st.time.toFixed(2) + 's · ' + app.ui,
     'frame avg ' + (f.n ? (1000 * f.sum / f.n).toFixed(1) : '-') + 'ms · max ' + (1000 * f.max).toFixed(0) + 'ms · >20ms ' + (f.n ? (100 * f.over20 / f.n).toFixed(1) : '0') + '%',
     'player (' + p.x.toFixed(2) + ', ' + p.y.toFixed(2) + ') v ' + Math.hypot(p.vx, p.vy).toFixed(2) + ' · safe (' + p.lastSafeCx + ',' + p.lastSafeCy + ') · ' + p.status + (p.danger ? ' · DANGER' : ''),
-    'hand ' + h.state + (h.tileId >= 0 ? ' #' + h.tileId : '') + ' · fire ready ' + Math.max(0, st.fireReadyAt - st.time).toFixed(2) + 's',
+    'mode ' + st.mode + ' · hand ' + h.state + (h.tileId >= 0 ? ' #' + h.tileId : '') + ' · fire ready ' + Math.max(0, st.fireReadyAt - st.time).toFixed(2) + 's',
     'cursor (' + st.cursorX.toFixed(2) + ', ' + st.cursorY.toFixed(2) + ') cell (' + Math.floor(st.cursorX) + ',' + Math.floor(st.cursorY) + ')',
     'enemies ' + st.enemies.length + '/' + c.enemyCap + ' · proj ' + st.projectiles.length + ' · spawn ' + st.spawnIdx + '/' + st.schedule.length,
     'tiles FLOOR ' + cnt.FLOOR + ' + HELD ' + cnt.HELD + ' + FLIGHT ' + cnt.IN_FLIGHT + ' + SPENT ' + cnt.SPENT + ' = ' + st.initialTiles + ' · ' + (inv.length ? 'VIOLATION ' + inv[0] : 'invariants OK'),
@@ -342,14 +370,13 @@ function renderFrame() {
   const p = st.player;
   const alpha = app.ui === 'playing' ? loopAlpha(app.loop) : 1;
   const ix = p.px + (p.x - p.px) * alpha, iy = p.py + (p.y - p.py) * alpha;
-  const u = app.vh / 1080, amp = app.cfg.shakePx * u * app.fx.shake;
+  const u = app.vh / 1080, amp = app.shakeOn ? app.cfg.shakePx * u * app.fx.shake : 0;
   const sx = amp > 0 ? (Math.random() * 2 - 1) * amp : 0, sy = amp > 0 ? (Math.random() * 2 - 1) * amp : 0;
-  const mode = app.ui === 'pick' ? 'K3' : st.preset.camera;
-  const cam = makeCamera(mode, app.vw, app.vh, ix, iy, app.cfg, sx, sy);
+  const cam = makeCamera(app.ui === 'pick' ? 'overview' : 'follow', app.vw, app.vh, ix, iy, app.cfg, sx, sy);
   app.cam = cam;
   drawWorld(c, st, cam, alpha, app.fx, app.animT);
   if (app.ui === 'pick') drawStartPick(c, st, cam, app.hover, app.animT);
-  else drawHud(c, st, cam, app.layout, app.fx, app.animT, { floor: floorCount(st), muted: app.audio.muted, debugLines: app.debug ? debugLines() : null });
+  else drawHud(c, st, cam, app.layout, app.fx, app.animT, { floor: floorCount(st), muted: app.audio.muted, shakeOn: app.shakeOn, holdHint: app.fx.holdHint, debugLines: app.debug ? debugLines() : null });
 }
 function appFrame(ts) {
   window.requestAnimationFrame(appFrame);
@@ -387,11 +414,10 @@ function readParams() {
 function applyParams(pm) {
   const s = app.sel;
   if (pm.mode === 'slice' || pm.mode === 'practice') s.mode = pm.mode;
-  if (['A', 'B', 'C1', 'C2'].indexOf(pm.input) >= 0) s.input = pm.input;
-  if (pm.camera === 'K1' || pm.camera === 'K2' || pm.camera === 'K3') s.camera = pm.camera;
-  if (pm.fall === 'F1' || pm.fall === 'F2') s.fall = pm.fall;
+  if (pm.skill === 'spin' || pm.skill === 'pierce') s.startSkill = pm.skill;
   if (pm.holeSlow === '1') s.holeSlow = true;
-  if (pm.terrain === '1') s.terrain = true;
+  if (pm.terrain === '1') s.terrain = true;          // 자체 QA 전용(메뉴에 없음)
+  if (pm.shake === '0') app.shakeOn = false;
   if (pm.start === 'pick') s.start = 'pick';
   if (pm.debug === '1') app.debug = true;
   if (pm.mute === '1') app.audio.muted = true;
@@ -407,8 +433,8 @@ function boot() {
   canvasEl = document.getElementById('cv');
   ctx2d = canvasEl.getContext('2d');
   for (const id of ['menu', 'pause', 'result', 'btnStart', 'btnResume', 'btnPauseRestart', 'btnPauseEnd', 'btnPauseMenu',
-    'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag']) dom[id] = document.getElementById(id);
-  dom.buildTag.textContent = 'P1 프로토타입 · ' + BUILD_ID;
+    'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake']) dom[id] = document.getElementById(id);
+  dom.buildTag.textContent = 'P2-A 시험 빌드 · ' + BUILD_ID;
   app.input = createInput(canvasEl, { onKey: onKeyGlobal, onMouseDown: onMouseDownGlobal, onBlur: pauseRun });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRun(); });
   window.addEventListener('resize', resizeStage);
@@ -418,13 +444,16 @@ function boot() {
   wireMenu();
   refreshMenu();
   setUi('menu');
-  if (pm.auto === '1') beginRun(null, null);
+  // 자체 QA 전용: 메뉴를 건너뛰고 바로 시작한다. sx, sy로 시작 칸을 줄 수 있다(맵 구석 화면 확인용).
+  if (pm.auto === '1') beginRun(pm.sx == null ? null : Number(pm.sx), pm.sy == null ? null : Number(pm.sy));
   window.__LF = {
     buildId: BUILD_ID, app,
     toClient(wx, wy) {            // 월드 좌표 → 창 좌표(자동 시험에서 실제 마우스 이벤트를 보낼 위치)
       const r = canvasEl.getBoundingClientRect(), s = worldToScreen(app.cam, wx, wy);
       return { x: r.left + s.x, y: r.top + s.y };
     },
+    // 자체 QA 전용: 화면 확인용 장면을 만들 때 적 하나를 지정한 자리에 둔다. 게임 화면에서는 쓸 수 없다.
+    spawn(type, x, y) { const e = makeEnemy(app.state, type, x, y, 0, true); app.state.enemies.push(e); return e.id; },
   };
   window.requestAnimationFrame(appFrame);
 }

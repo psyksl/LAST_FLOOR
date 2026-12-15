@@ -1,6 +1,7 @@
 // Canvas 그리기. 상태를 읽기만 한다. 연출(들어 올림, 부양, 낙하)은 여기에서만 처리하고 판정에 영향이 없다.
 import { HOLE, isFloor } from '../sim/grid.js';
 import { activeWarnings } from '../sim/step.js';
+import { modeSpec, SLOT_MODES } from '../sim/rules.js';
 import { worldToScreen, visibleRect, minimapViewport, minimapPoint, warnArrowPos } from './camera.js';
 
 const FONT = '"Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","WenQuanYi Zen Hei",sans-serif';
@@ -11,21 +12,47 @@ const COLOR = {
   player: '#f4f7fb', accent: '#4fb3ff', enemy: '#ff6a4d', enemyCore: '#57160e',
   tile: '#a9c0d8', tileEdge: '#e6eef7', panel: 'rgba(8,12,18,0.72)', text: '#e8eef5', dim: '#93a1b2',
 };
+// 공격 방식별 색(조준선, 날아가는 발판, 슬롯). 모양도 다르다: 일반 네모, 회전 바람개비, 관통 긴 창
+export const MODE_COLOR = { normal: '#a9c0d8', spin: '#ffd166', pierce: '#7ee0ff' };
+const MODE_RGB = { normal: '169,192,216', spin: '255,209,102', pierce: '126,224,255' };
+export const MODE_NAME = { normal: '일반', spin: '회전', pierce: '관통' };
+// 적 종류별 색(본체, 속, 처치 조각). 모양도 다르다: 일반 원, 고속 작은 마름모와 꼬리 빛, 중장갑 큰 팔각형과 두꺼운 테두리
+export const ENEMY_COLOR = { normal: ['#ff6a4d', '#57160e'], fast: ['#ff5fb0', '#5a0f3a'], heavy: ['#c2452f', '#2a0d09'] };
 export const HINT_TEXT = {
   support: '서 있는 칸은 뺄 수 없음', range: '사거리 밖', notFloor: '발판이 없는 칸', fixed: '고정 칸',
-  noTarget: '채취할 발판 없음', notReady: '발사 대기 중', emptyHand: 'E로 발판을 먼저 채취', alreadyHeld: '이미 발판을 들고 있음',
+  noTarget: '채취할 발판 없음', alreadyHeld: '이미 발판을 들고 있음',
+  justPicked: '방금 든 발판 · 한 번 더 눌러 설치', slotLocked: '아직 없는 공격 방식', slotNone: '비어 있는 칸',
   nothingHeld: '들고 있는 발판 없음', notHole: '빈 칸에만 설치', noAdjacent: '바닥과 이어진 빈 칸에만 설치',
   bounds: '경기장 밖', forward: '진행 방향이라 채취 취소', gone: '채취 취소', busy: '채취 취소', fall: '채취 취소',
 };
-const INPUT_HELP = {
-  A: 'E 채취(커서 칸) → 좌클릭 발사',
-  B: '좌클릭 채취(커서 칸) → 좌클릭 발사',
-  C1: '좌클릭 채취(강조된 칸) → 좌클릭 발사 · E 정밀 채취',
-  C2: '좌클릭 = 채취+발사(강조된 칸) · E 정밀 채취 후 들고 다니기',
-};
+const HELP_LINE = 'WASD 이동 · 좌클릭 채취(강조된 칸) → 좌클릭 발사 · E 정밀 채취 · 우클릭 설치 · 1·2·4 또는 휠 공격 방식 · ESC 정지 · M 음소거';
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function setFont(ctx, px, bold) { ctx.font = (bold ? '600 ' : '') + Math.max(11, Math.round(px)) + 'px ' + FONT; }
+
+// 적의 외곽선 경로(화면 좌표). 본체, 처치 잔상, 겹침 외곽선에 함께 쓴다.
+function enemyPath(ctx, type, x, y, r) {
+  ctx.beginPath();
+  if (type === 'fast') { ctx.moveTo(x, y - r * 1.25); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r * 1.25); ctx.lineTo(x - r, y); ctx.closePath(); }
+  else if (type === 'heavy') {
+    for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + k * Math.PI / 4; if (k === 0) ctx.moveTo(x + Math.cos(a) * r * 1.06, y + Math.sin(a) * r * 1.06); else ctx.lineTo(x + Math.cos(a) * r * 1.06, y + Math.sin(a) * r * 1.06); }
+    ctx.closePath();
+  } else ctx.arc(x, y, r * 0.95, 0, Math.PI * 2);
+}
+// 공격 방식 모양(중심 0,0, 크기 s px). 날아가는 발판과 슬롯 아이콘에 함께 쓴다.
+function modeShape(ctx, mode, s, rgb, lw) {
+  ctx.fillStyle = 'rgb(' + rgb + ')'; ctx.strokeStyle = COLOR.tileEdge; ctx.lineWidth = lw;
+  if (mode === 'pierce') {         // 진행 방향(+x)으로 긴 창
+    ctx.beginPath(); ctx.moveTo(s * 1.3, 0); ctx.lineTo(s * 0.2, -s * 0.34); ctx.lineTo(-s * 1.1, -s * 0.22); ctx.lineTo(-s * 1.1, s * 0.22); ctx.lineTo(s * 0.2, s * 0.34); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  } else if (mode === 'spin') {    // 네모에 날 네 개가 달린 바람개비
+    for (let k = 0; k < 4; k++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath(); ctx.moveTo(s * 0.35, -s * 0.35); ctx.lineTo(s * 1.0, -s * 0.55); ctx.lineTo(s * 0.35, s * 0.2); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.fillRect(-s * 0.38, -s * 0.38, s * 0.76, s * 0.76); ctx.strokeRect(-s * 0.38, -s * 0.38, s * 0.76, s * 0.76);
+  } else { ctx.fillRect(-s / 2, -s / 2, s, s); ctx.strokeRect(-s / 2, -s / 2, s, s); }
+}
 
 export function drawWorld(ctx, state, cam, alpha, fx, now) {
   const cfg = state.cfg, g = state.grid, sc = cam.scale, p = state.player;
@@ -98,76 +125,100 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.strokeRect(sx + inset, sy + inset - lift, sc - inset * 2, sc - inset * 2);
   }
 
-  // 채취 후보 강조
+  // 채취 후보 강조: 굵은 테두리(칸의 8%) + 네 모서리 꺾쇠 + 옅은 채움. 깜빡이지 않는다.
   if (state.candidate) {
-    const c = state.candidate, sx = W(c.cx), sy = H(c.cy);
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = Math.max(2, sc * 0.05);
-    ctx.strokeRect(sx + inset * 2, sy + inset * 2, sc - inset * 4, sc - inset * 4);
-    if (c.auto) { ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(sx + inset * 2, sy + inset * 2, sc - inset * 4, sc - inset * 4); }
+    const c = state.candidate, sx = W(c.cx), sy = H(c.cy), lw = Math.max(2, sc * 0.08), o = lw / 2, L = sc * 0.30;
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(sx + o, sy + o, sc - lw, sc - lw);
+    ctx.strokeStyle = 'rgba(255,255,255,0.80)'; ctx.lineWidth = lw; ctx.strokeRect(sx + o, sy + o, sc - lw, sc - lw);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = lw * 1.6; ctx.lineCap = 'square';
+    ctx.beginPath();
+    for (const [ax, ay, dx, dy] of [[sx, sy, 1, 1], [sx + sc, sy, -1, 1], [sx, sy + sc, 1, -1], [sx + sc, sy + sc, -1, -1]]) {
+      ctx.moveTo(ax + dx * L, ay + dy * o); ctx.lineTo(ax + dx * o, ay + dy * o); ctx.lineTo(ax + dx * o, ay + dy * L);
+    }
+    ctx.stroke(); ctx.lineCap = 'butt';
   }
-  // 채취·설치 사거리(칸 중심이 이 원 안에 있어야 한다)와, 빈손일 때 채취할 수 없는 커서 칸 표시
+  // 채취·설치 사거리(칸 중심이 이 원 안에 있어야 한다)
   if (p.status === 'alive' && h.state !== 'harvesting') {
     const rx = lerp(p.px, p.x, alpha), ry = lerp(p.py, p.y, alpha);
     ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = Math.max(1, sc * 0.02);
     ctx.beginPath(); ctx.arc(W(rx), H(ry), cfg.harvestRange * sc, 0, Math.PI * 2); ctx.stroke();
-    const mode = state.preset.input;
-    if (h.state === 'empty' && !state.candidate && (mode === 'A' || mode === 'B')) {
-      const ccx = Math.floor(state.cursorX), ccy = Math.floor(state.cursorY);
-      if (ccx >= 0 && ccy >= 0 && ccx < g.w && ccy < g.h) {
-        ctx.strokeStyle = 'rgba(229,87,87,0.55)'; ctx.lineWidth = Math.max(1, sc * 0.03);
-        ctx.setLineDash([sc * 0.12, sc * 0.10]);
-        ctx.strokeRect(W(ccx) + inset * 2, H(ccy) + inset * 2, sc - inset * 4, sc - inset * 4);
-        ctx.setLineDash([]);
-      }
-    }
   }
-  // 설치 미리보기
+  // 설치 미리보기: 가능 = 초록 채움과 놓일 발판 윤곽, 불가 = 빨간 테두리와 X (색과 모양 둘 다 다르다)
   if (state.placePreview) {
-    const c = state.placePreview, sx = W(c.cx), sy = H(c.cy);
-    ctx.fillStyle = c.ok ? 'rgba(66,199,122,0.35)' : 'rgba(229,87,87,0.18)';
-    ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-    ctx.strokeStyle = c.ok ? COLOR.green : COLOR.red; ctx.lineWidth = Math.max(2, sc * 0.04);
-    ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    const c = state.placePreview, sx = W(c.cx), sy = H(c.cy), lw = Math.max(2, sc * 0.05);
+    ctx.lineWidth = lw;
+    if (c.ok) {
+      ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+      ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+      ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
+    } else {
+      ctx.fillStyle = 'rgba(229,87,87,0.14)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+      ctx.strokeStyle = COLOR.red; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+      ctx.beginPath(); ctx.moveTo(sx + sc * 0.28, sy + sc * 0.28); ctx.lineTo(sx + sc * 0.72, sy + sc * 0.72);
+      ctx.moveTo(sx + sc * 0.72, sy + sc * 0.28); ctx.lineTo(sx + sc * 0.28, sy + sc * 0.72); ctx.stroke();
+    }
   }
 
   const ppx = lerp(p.px, p.x, alpha), ppy = lerp(p.py, p.y, alpha);
 
-  // 조준선
-  if (p.status === 'alive') {
-    ctx.strokeStyle = h.state === 'held' ? 'rgba(255,255,255,0.32)' : 'rgba(255,255,255,0.10)';
-    ctx.lineWidth = Math.max(1, sc * 0.02);
+  // 조준선: 빈손이면 없다. 채취하는 동안 서서히 나타나고, 들고 있으면 현재 공격 방식의 폭과 사거리로 그린다.
+  const aimA = h.state === 'held' ? 1 : (h.state === 'harvesting' ? Math.min(1, Math.max(0, (state.time - h.t0) / cfg.harvestTime)) : 0);
+  if (p.status === 'alive' && aimA > 0) {
+    const spec = modeSpec(cfg, state.mode), rgb = MODE_RGB[state.mode];
+    const ax = p.aimX, ay = p.aimY, nx = -ay * spec.radius, ny = ax * spec.radius, ex = ppx + ax * spec.range, ey = ppy + ay * spec.range;
+    ctx.fillStyle = 'rgba(' + rgb + ',' + (0.09 * aimA).toFixed(3) + ')';
+    ctx.beginPath(); ctx.moveTo(W(ppx + nx), H(ppy + ny)); ctx.lineTo(W(ex + nx), H(ey + ny)); ctx.lineTo(W(ex - nx), H(ey - ny)); ctx.lineTo(W(ppx - nx), H(ppy - ny)); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.45 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * 0.02);
+    ctx.beginPath(); ctx.moveTo(W(ppx + nx), H(ppy + ny)); ctx.lineTo(W(ex + nx), H(ey + ny)); ctx.lineTo(W(ex - nx), H(ey - ny)); ctx.lineTo(W(ppx - nx), H(ppy - ny)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,' + (0.38 * aimA).toFixed(3) + ')';
     ctx.setLineDash([sc * 0.18, sc * 0.14]);
-    ctx.beginPath(); ctx.moveTo(W(ppx), H(ppy));
-    ctx.lineTo(W(ppx + p.aimX * cfg.projRange), H(ppy + p.aimY * cfg.projRange)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W(ppx), H(ppy)); ctx.lineTo(W(ex), H(ey)); ctx.stroke();
     ctx.setLineDash([]);
   }
 
-  // 적: 하단 부양광 + 본체. 부양 흔들림은 연출.
+  // 적: 종류마다 모양이 다르다. 맞으면 맞은 방향으로 살짝 밀려 보였다 돌아온다(표시만. 판정 위치는 그대로다).
   for (const e of state.enemies) {
-    const ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha);
-    const bob = Math.sin(now * 5 + e.id * 1.7) * 0.04;
-    const r = cfg.enemyRadius;
+    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha);
+    const rc = fx.recoil.get(e.id);
+    if (rc) { const k = 0.16 * Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * k; ey += rc.dy * k; }
+    const r = e.r, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
+    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = state.time - e.hitAt < 0.09;
+    if (e.type === 'fast') {       // 긴 꼬리 빛(이동 반대 방향)
+      const vx = e.x - e.px, vy = e.y - e.py, vl = Math.hypot(vx, vy);
+      if (vl > 1e-6) {
+        const tx = -vx / vl, ty = -vy / vl, g2 = ctx.createLinearGradient(cx, cy, cx + tx * sc * 1.1, cy + ty * sc * 1.1);
+        g2.addColorStop(0, 'rgba(255,150,210,0.75)'); g2.addColorStop(1, 'rgba(255,150,210,0)');
+        ctx.strokeStyle = g2; ctx.lineWidth = r * sc * 0.9; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + tx * sc * 1.1, cy + ty * sc * 1.1); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+    }
     ctx.fillStyle = 'rgba(255,130,80,' + (0.30 + 0.10 * Math.sin(now * 7 + e.id)).toFixed(3) + ')';
     ctx.beginPath(); ctx.ellipse(W(ex), H(ey + r * 0.55), r * 1.05 * sc, r * 0.45 * sc, 0, 0, Math.PI * 2); ctx.fill();
-    const flash = state.time - e.hitAt < 0.09;
-    ctx.fillStyle = flash ? '#ffffff' : COLOR.enemy;
-    ctx.beginPath(); ctx.arc(W(ex), H(ey - 0.10 + bob), r * 0.95 * sc, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = flash ? '#ffffff' : COLOR.enemyCore;
-    ctx.beginPath(); ctx.arc(W(ex), H(ey - 0.10 + bob), r * 0.42 * sc, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, sc * 0.03);
-    ctx.beginPath(); ctx.arc(W(ex), H(ey - 0.10 + bob), r * 0.95 * sc, 0, Math.PI * 2); ctx.stroke();
+    enemyPath(ctx, e.type, cx, cy, r * sc);
+    ctx.fillStyle = flash ? '#ffffff' : col[0]; ctx.fill();
+    ctx.strokeStyle = e.type === 'heavy' ? (flash ? '#ffffff' : '#e9d3c2') : 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, sc * (e.type === 'heavy' ? 0.09 : 0.03)); ctx.stroke();
+    enemyPath(ctx, e.type, cx, cy, r * sc * 0.44);
+    ctx.fillStyle = flash ? '#ffffff' : col[1]; ctx.fill();
+    if (e.hp < e.maxHp) {          // 맞은 뒤에도 살아 있는 적: 작은 HP 표시
+      const bw = Math.max(r * 2, 0.6) * sc, bh = Math.max(3, sc * 0.07), bx = cx - bw / 2, by = cy - r * sc * 1.35 - bh - sc * 0.06;
+      ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = '#ffe9a8'; ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), bh);
+    }
   }
 
-  // 날아가는 발판
+  // 날아가는 발판: 방식마다 모양과 꼬리가 다르다(일반 네모, 회전 도는 바람개비, 관통 길고 가는 창). 크기는 판정 반경을 따른다.
   for (const q of state.projectiles) {
-    const qx = lerp(q.px, q.x, alpha), qy = lerp(q.py, q.y, alpha);
-    ctx.strokeStyle = 'rgba(169,192,216,0.45)'; ctx.lineWidth = sc * 0.22; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(W(qx - q.dx * Math.min(1.1, q.dist)), H(qy - q.dy * Math.min(1.1, q.dist))); ctx.lineTo(W(qx), H(qy)); ctx.stroke();
+    const qx = lerp(q.px, q.x, alpha), qy = lerp(q.py, q.y, alpha), rgb = MODE_RGB[q.mode];
+    const tl = Math.min(q.mode === 'pierce' ? 2.6 : (q.mode === 'spin' ? 0.9 : 1.2), q.dist);
+    const g2 = ctx.createLinearGradient(W(qx), H(qy), W(qx - q.dx * tl), H(qy - q.dy * tl));
+    g2.addColorStop(0, 'rgba(' + rgb + ',0.55)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
+    ctx.strokeStyle = g2; ctx.lineWidth = sc * q.radius * (q.mode === 'spin' ? 1.7 : 1.1); ctx.lineCap = 'round';
+    if (tl > 0.01) { ctx.beginPath(); ctx.moveTo(W(qx - q.dx * tl), H(qy - q.dy * tl)); ctx.lineTo(W(qx), H(qy)); ctx.stroke(); }
     ctx.lineCap = 'butt';
-    ctx.save(); ctx.translate(W(qx), H(qy)); ctx.rotate(now * 22);
-    const s = sc * 0.5;
-    ctx.fillStyle = COLOR.tile; ctx.fillRect(-s / 2, -s / 2, s, s);
-    ctx.strokeStyle = COLOR.tileEdge; ctx.lineWidth = Math.max(1, sc * 0.03); ctx.strokeRect(-s / 2, -s / 2, s, s);
+    ctx.save(); ctx.translate(W(qx), H(qy));
+    if (q.mode === 'pierce') ctx.rotate(Math.atan2(q.dy, q.dx)); else ctx.rotate((state.time - q.bornAt) * (q.mode === 'spin' ? 30 : 12));
+    if (q.mode === 'spin') { ctx.strokeStyle = 'rgba(' + rgb + ',0.45)'; ctx.lineWidth = Math.max(1, sc * 0.03); ctx.beginPath(); ctx.arc(0, 0, q.radius * sc, 0, Math.PI * 1.5); ctx.stroke(); }
+    modeShape(ctx, q.mode, sc * (q.mode === 'spin' ? q.radius * 0.95 : (q.mode === 'pierce' ? q.radius * 2.6 : 0.5)), rgb, Math.max(1, sc * 0.03));
     ctx.restore();
   }
 
@@ -205,28 +256,63 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     if (h.state === 'held') {
       const bx = ppx + 0.34, by = ppy - 0.50 + Math.sin(now * 4) * 0.03, s = 0.40 * sc;
       ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(W(bx) - s / 2 + sc * 0.04, H(by) - s / 2 + sc * 0.06, s, s);
-      ctx.fillStyle = COLOR.tile; ctx.fillRect(W(bx) - s / 2, H(by) - s / 2, s, s);
+      ctx.fillStyle = MODE_COLOR[state.mode]; ctx.fillRect(W(bx) - s / 2, H(by) - s / 2, s, s);
       ctx.strokeStyle = COLOR.tileEdge; ctx.lineWidth = Math.max(1, sc * 0.03); ctx.strokeRect(W(bx) - s / 2, H(by) - s / 2, s, s);
     }
     ctx.globalAlpha = 1;
   }
 
-  // 처치 순간의 짧은 정지 표현(시각 전용, 시뮬레이션 시계는 멈추지 않는다)
+  // 플레이어와 겹친 적은 플레이어 그림에 가려지므로 외곽선을 위에 한 번 더 그린다(표시만)
+  if (p.status === 'alive') {
+    for (const e of state.enemies) {
+      if (Math.hypot(e.x - p.x, e.y - p.y) >= cfg.playerRadius + e.r) continue;
+      enemyPath(ctx, e.type, W(lerp(e.px, e.x, alpha)), H(lerp(e.py, e.y, alpha) - 0.10), e.r * sc);
+      ctx.strokeStyle = ENEMY_COLOR[e.type][0]; ctx.lineWidth = Math.max(2, sc * 0.05); ctx.stroke();
+    }
+  }
+
+  // 정지 표현(시각 전용, 시뮬레이션 시계는 멈추지 않는다): 죽은 적의 흰 잔상과 명중 지점의 번쩍임만 잠깐 멈춰 보인다.
+  // 살아 있는 적, 플레이어, 구멍, 날아가는 발판은 언제나 실제 위치에 그린다.
   for (const gh of fx.ghosts) {
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(W(gh.x), H(gh.y - 0.10), cfg.enemyRadius * 1.05 * sc, 0, Math.PI * 2); ctx.fill();
+    if (gh.enemy) { enemyPath(ctx, gh.enemy, W(gh.x), H(gh.y - 0.10), gh.r * 1.08 * sc); ctx.fill(); }
+    else {
+      ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(0.6);
+      ctx.fillRect(-sc * 0.22, -sc * 0.035, sc * 0.44, sc * 0.07); ctx.fillRect(-sc * 0.035, -sc * 0.22, sc * 0.07, sc * 0.44);
+      ctx.restore();
+    }
   }
-  // 파편(작고 짧게, 구멍을 가리지 않는다)
+  // 충격 고리
+  for (const rg of fx.rings) {
+    if (rg.age < 0) continue;
+    const t = rg.age / rg.life;
+    ctx.strokeStyle = 'rgba(' + rg.rgb + ',' + (0.85 * (1 - t)).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * 0.07 * (1 - t));
+    ctx.beginPath(); ctx.arc(W(rg.x), H(rg.y), (rg.r0 + (rg.r1 - rg.r0) * (1 - (1 - t) * (1 - t))) * sc, 0, Math.PI * 2); ctx.stroke();
+  }
+  // 장식 조각(작고 짧게, 구멍을 가리지 않는다). 처치 조각은 적 색의 세모다(나중에 줍는 자원 파편과 색·모양이 다르다).
   for (const q of fx.particles) {
     if (q.delay > 0) continue;
     const t = q.age / q.life;
     ctx.globalAlpha = Math.max(0, 1 - t);
     ctx.fillStyle = q.color;
     const s = q.size * sc * (1 - 0.5 * t);
-    ctx.fillRect(W(q.x) - s / 2, H(q.y) - s / 2, s, s);
+    if (q.tri) {
+      const a0 = q.rot + q.vr * q.age;
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) { const a = a0 + k * 2.094; if (k === 0) ctx.moveTo(W(q.x) + Math.cos(a) * s, H(q.y) + Math.sin(a) * s); else ctx.lineTo(W(q.x) + Math.cos(a) * s, H(q.y) + Math.sin(a) * s); }
+      ctx.closePath(); ctx.fill();
+    } else ctx.fillRect(W(q.x) - s / 2, H(q.y) - s / 2, s, s);
   }
   ctx.globalAlpha = 1;
-
+  // 한 발로 여러 마리를 잡았을 때의 "×2", "×3"
+  for (const tx of fx.texts) {
+    const t = tx.age / tx.life;
+    ctx.globalAlpha = Math.max(0, 1 - t * t);
+    setFont(ctx, sc * 0.42 * (1 + 0.5 * Math.max(0, 1 - tx.age / 0.12)), true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = Math.max(2, sc * 0.06); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
+    ctx.fillStyle = '#ffe36b'; ctx.fillText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
+  }
+  ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
 
 function panel(ctx, r, u) {
@@ -278,9 +364,40 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
   }
   ctx.textAlign = 'left';
 
+  // 공격 슬롯 5칸(고정): 1 일반, 2 회전, 4 관통. 아직 없는 방식은 자물쇠와 이름, P2에 없는 3·5번은 번호와 빗금만.
+  const sl = layout.slots;
+  for (let n = 1; n <= 5; n++) {
+    const m = SLOT_MODES[n], bx2 = sl.x + (n - 1) * (sl.slotW + sl.slotGap), r = { x: bx2, y: sl.y, w: sl.slotW, h: sl.h };
+    const owned = m && state.owned[m], sel = m === state.mode;
+    panel(ctx, r, u);
+    if (sel) { ctx.fillStyle = 'rgba(' + MODE_RGB[m] + ',0.22)'; ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeStyle = MODE_COLOR[m]; ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeRect(r.x + 1.5 * u, r.y + 1.5 * u, r.w - 3 * u, r.h - 3 * u); }
+    setFont(ctx, 14 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
+    ctx.fillText(String(n), r.x + 7 * u, r.y + 18 * u);
+    const icx = r.x + r.w / 2, icy = r.y + 27 * u;
+    if (!m) {                       // 빗금
+      ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4 * u, r.y + 24 * u, r.w - 8 * u, r.h - 28 * u); ctx.clip();
+      ctx.strokeStyle = 'rgba(147,161,178,0.35)'; ctx.lineWidth = Math.max(1, 2 * u);
+      ctx.beginPath(); for (let k = -r.h; k < r.w; k += 9 * u) { ctx.moveTo(r.x + k, r.y + r.h); ctx.lineTo(r.x + k + r.h, r.y); } ctx.stroke();
+      ctx.restore();
+      continue;
+    }
+    ctx.save(); ctx.translate(icx, icy); ctx.globalAlpha = owned ? 1 : 0.35;
+    if (m === 'pierce') ctx.rotate(-0.5);
+    modeShape(ctx, m, (m === 'normal' ? 20 : (m === 'spin' ? 13 : 11)) * u, MODE_RGB[m], Math.max(1, 1.5 * u));
+    ctx.restore();
+    if (!owned) {                   // 자물쇠
+      const lx = r.x + r.w - 17 * u, ly = r.y + 14 * u;
+      ctx.strokeStyle = '#c8d3df'; ctx.lineWidth = Math.max(1, 2 * u); ctx.beginPath(); ctx.arc(lx, ly - 3 * u, 4 * u, Math.PI, 0); ctx.stroke();
+      ctx.fillStyle = '#c8d3df'; ctx.fillRect(lx - 6 * u, ly - 3 * u, 12 * u, 9 * u);
+    }
+    setFont(ctx, 14 * u, sel); ctx.textAlign = 'center'; ctx.fillStyle = sel ? '#ffffff' : (owned ? COLOR.text : '#6c7a8b');
+    ctx.fillText(MODE_NAME[m], icx, r.y + r.h - 8 * u);
+  }
+  ctx.textAlign = 'left';
+
   // 미니맵: 녹색 채움 = 정상, 빨간 빈 사각 = 제거됨, 회색 테두리 = 현재 화면
   const mm = layout.minimap; panel(ctx, mm.panel, u);
-  const pitch = mm.pitch, dot = Math.max(2, pitch - 2);
+  const pitch = mm.pitch, dot = pitch >= 6 ? pitch - 2 : Math.max(2, pitch - 1);   // 작은 화면에서는 도트 사이 틈을 1px로 줄여 도트를 키운다
   for (let cy = 0; cy < g.h; cy++) {
     for (let cx = 0; cx < g.w; cx++) {
       const i = cy * g.w + cx, x = mm.x + cx * pitch + 1, y = mm.y + cy * pitch + 1;
@@ -308,17 +425,28 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
   ctx.fillText(info.floor + ' / ' + state.initialTiles, mm.panel.x + mm.panel.w / 2, mm.panel.y + mm.panel.h - 12 * u);
   ctx.textAlign = 'left';
 
-  // 하단: 프리셋과 조작 안내
+  // 하단: 조작 안내와 켜져 있는 설정
   setFont(ctx, 16 * u, false);
   const pr = state.preset;
-  const line1 = '입력 ' + pr.input + ' · 카메라 ' + (pr.camera === 'K1' ? '추적' : pr.camera === 'K2' ? '추적(넓게)' : '고정') + ' · 추락 ' + (pr.fall === 'F2' ? '피해 후 복귀' : '즉시 패배') +
-    (pr.holeSlow ? ' · 구멍 감속' : '') + (pr.terrain ? ' · 지형 시나리오' : '') + (info.muted ? ' · 음소거' : '');
-  const line2 = 'WASD 이동 · ' + INPUT_HELP[pr.input] + ' · 우클릭 설치 · ESC 정지 · M 음소거';
-  const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width);
-  const helpRect = { x: 12 * u, y: cam.vh - 62 * u, w: tw + 20 * u, h: 52 * u };
+  const flags = [];
+  if (pr.holeSlow) flags.push('구멍 감속 켬'); if (pr.terrain) flags.push('지형 시나리오(자체 QA용)'); if (info.muted) flags.push('음소거'); if (!info.shakeOn) flags.push('화면 흔들림 끔');
+  const line1 = flags.join(' · ');
+  const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(HELP_LINE).width), hh = (line1 ? 52 : 31) * u;
+  const helpRect = { x: 12 * u, y: cam.vh - hh - 10 * u, w: tw + 20 * u, h: hh };
   ctx.fillStyle = 'rgba(5,8,12,0.62)'; ctx.fillRect(helpRect.x, helpRect.y, helpRect.w, helpRect.h);
-  ctx.fillStyle = COLOR.dim; ctx.fillText(line1, 22 * u, cam.vh - 40 * u);
-  ctx.fillStyle = COLOR.text; ctx.fillText(line2, 22 * u, cam.vh - 19 * u);
+  if (line1) { ctx.fillStyle = COLOR.dim; ctx.fillText(line1, 22 * u, cam.vh - 40 * u); }
+  ctx.fillStyle = COLOR.text; ctx.fillText(HELP_LINE, 22 * u, cam.vh - 19 * u);
+
+  // 발판을 처음 들었을 때의 안내(화면 아래, 짧게)
+  if (info.holdHint > 0) {
+    ctx.globalAlpha = Math.min(1, info.holdHint / 0.4);
+    setFont(ctx, 24 * u, true); ctx.textAlign = 'center';
+    const ht = '좌클릭 발사  /  우클릭 설치', hw = ctx.measureText(ht).width + 36 * u, hy = cam.vh - hh - 64 * u;
+    ctx.fillStyle = 'rgba(5,8,12,0.85)'; ctx.fillRect(cam.vw / 2 - hw / 2, hy, hw, 42 * u);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(1, u); ctx.strokeRect(cam.vw / 2 - hw / 2 + 0.5, hy + 0.5, hw - 1, 42 * u - 1);
+    ctx.fillStyle = '#ffffff'; ctx.fillText(ht, cam.vw / 2, hy + 30 * u);
+    ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  }
 
   // 불가 사유 등 짧은 안내(플레이어 위쪽)
   const ps = worldToScreen(cam, p.x, p.y);

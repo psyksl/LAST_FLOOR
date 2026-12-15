@@ -45,9 +45,11 @@ function snap(page) {
       ui: a.ui, tick: st.tick, time: st.time, over: st.over, overReason: st.overReason,
       player: { x: st.player.x, y: st.player.y, hp: st.player.hp, status: st.player.status, danger: st.player.danger, moveLock: st.player.moveLock },
       hand: st.hand.state, handCell: [st.hand.cx, st.hand.cy], floor, initial: st.initialTiles,
-      enemies: st.enemies.map((e) => ({ id: e.id, x: e.x, y: e.y, entered: e.entered })),
+      enemies: st.enemies.map((e) => ({ id: e.id, x: e.x, y: e.y, entered: e.entered, type: e.type, hp: e.hp })),
+      mode: st.mode, owned: Object.assign({}, st.owned), hints: a.fx.hints.map((h) => h.text), shakeOn: a.shakeOn,
+      audio: { calls: Object.assign({}, a.audio.calls), played: a.audio.played },
       proj: st.projectiles.length, stats: JSON.parse(JSON.stringify(st.stats)),
-      preset: { input: st.preset.input, camera: st.preset.camera, fall: st.preset.fall }, cursor: [st.cursorX, st.cursorY], candidate: st.candidate, violations: a.invariantViolations.slice(),
+      preset: { mode: st.preset.mode, startSkill: st.preset.startSkill, holeSlow: st.preset.holeSlow, terrain: st.preset.terrain }, cursor: [st.cursorX, st.cursorY], candidate: st.candidate, violations: a.invariantViolations.slice(),
       cam: a.cam ? { scale: a.cam.scale, ox: a.cam.ox, oy: a.cam.oy } : null, muted: a.audio.muted, debug: a.debug,
     };
   });

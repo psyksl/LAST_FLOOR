@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LAST FLOOR P1 (__BUILD_ID__)</title>
+<title>LAST FLOOR (__BUILD_ID__)</title>
 <style>
   html, body { margin: 0; height: 100%; background: #05070b; color: #e8eef5; overflow: hidden;
     font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "WenQuanYi Zen Hei", sans-serif; }
@@ -52,41 +52,32 @@
 <div id="menu" class="overlay">
   <div class="card">
     <h1>LAST FLOOR <span class="tag" id="buildTag"></span></h1>
-    <p class="sub">서 있는 바닥을 뜯어 던지고, 달라진 바닥 위에서 살아남습니다. 아래 항목은 비교 시험용 설정이며 확정된 규칙이 아닙니다.</p>
+    <p class="sub">서 있는 바닥을 뜯어 던지고, 달라진 바닥 위에서 살아남습니다. P2-A 시험 빌드: 타격감, 공격 3종, 적 3종.</p>
 
     <div class="row"><label>모드</label>
-      <div class="seg" data-key="mode"><button data-val="practice">연습 (적 없음)</button><button data-val="slice">90초 런</button></div>
+      <div class="seg" data-key="mode"><button data-val="slice">90초 런</button><button data-val="practice">연습 (적 없음)</button></div>
       <div class="help" data-help="mode"></div></div>
-    <div class="row"><label>입력</label>
-      <div class="seg" data-key="input"><button data-val="A">A · E 채취</button><button data-val="C1">C1 · 자동 채취</button><button data-val="C2">C2 · 원클릭</button><button data-val="B">B · 클릭 채취 (선택)</button></div>
-      <div class="help" data-help="input"></div></div>
-    <div class="row"><label>카메라</label>
-      <div class="seg" data-key="camera"><button data-val="K1">추적</button><button data-val="K2">추적(넓게)</button><button data-val="K3">전체 고정</button></div>
-      <div class="help" data-help="camera"></div></div>
-    <div class="row"><label>추락</label>
-      <div class="seg" data-key="fall"><button data-val="F2">피해 후 복귀</button><button data-val="F1">즉시 패배</button></div>
-      <div class="help" data-help="fall"></div></div>
+    <div class="row"><label>시작 공격</label>
+      <div class="seg" data-key="startSkill"><button data-val="spin">일반 + 회전</button><button data-val="pierce">일반 + 관통</button></div>
+      <div class="help" data-help="startSkill"></div></div>
     <div class="row"><label>시작 위치</label>
       <div class="seg" data-key="start"><button data-val="fixed">중앙 고정</button><button data-val="pick">직접 선택</button></div>
       <div class="help" data-help="start"></div></div>
     <div class="row" id="holeSlowRow"><label>선택 실험</label>
       <div class="checks">
         <label><input type="checkbox" data-key="holeSlow"> 구멍 위 적 감속 (×0.70, 90초 런)</label>
-        <label><input type="checkbox" data-key="terrain"> 지형 시나리오 (미리 뚫린 구멍)</label>
       </div></div>
 
     <div class="actions">
       <button id="btnStart" class="primary">시작 (Enter)</button>
-      <span class="keys">WASD/방향키 이동 · 마우스 조준 · E 채취 · 좌클릭 발사 · 우클릭 설치 · ESC 정지 · M 음소거 · Tab 측정 표시</span>
+      <span class="keys">WASD/방향키 이동 · 마우스 조준 · 좌클릭 채취/발사 · E 정밀 채취 · 우클릭 설치 · 1·2·4/휠 공격 방식 · ESC 정지 · M 음소거 · F1 측정 표시</span>
     </div>
 
     <div class="guide">
-      <b>권장 순서 (필수 런 6회, 약 9분)</b><br>
-      ① 연습 1~2분: 움직여 보고, 발판을 들어 원래 자리와 다른 자리에 놓아 봅니다.<br>
-      ② 90초 런을 입력 <b>A → C1 → C2</b> 순서로 한 번씩 (카메라 추적, 추락 피해 후 복귀 그대로).<br>
-      ③ 고른 입력으로 카메라만 <b>추적(넓게)</b>와 <b>전체 고정</b>으로 바꿔 한 번씩.<br>
-      ④ 고른 조합으로 추락만 <b>즉시 패배</b>로 바꿔 한 번.<br>
-      한 번에 한 가지만 바꿉니다. 모든 런은 같은 적 등장 일정을 씁니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
+      <b>권장 순서 (5~10분)</b><br>
+      ① <b>일반 + 회전</b>으로 90초 런 한두 번, ② <b>일반 + 관통</b>으로 90초 런 한두 번.<br>
+      봐 주실 것: p1-b2와 비교해 맞히고 잡는 느낌이 나아졌는지 · 회전이나 관통을 일부러 골라 쓴 순간이 있었는지 · 조준선과 뜯길 칸 표시가 알아보기 쉬운지.<br>
+      입력(좌클릭 자동 채취), 카메라(추적), 추락(피해 후 복귀)은 P1에서 정한 대로 고정입니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
     </div>
   </div>
 </div>
@@ -101,6 +92,7 @@
       <button id="btnPauseEnd">여기서 끝내고 요약 보기</button>
       <button id="btnPauseMenu">설정 화면으로</button>
     </div>
+    <p class="checks" style="justify-content:center;margin-top:16px"><label><input type="checkbox" id="chkShake" checked> 화면 흔들림</label></p>
   </div>
 </div>
 
