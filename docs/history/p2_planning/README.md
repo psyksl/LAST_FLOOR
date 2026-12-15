@@ -15,6 +15,7 @@
 | 5 | `GPT_P2_PLAN_REVIEW_R1.md` | ChatGPT | 초안 검토. 선택 6건의 권고와 보완 사항 |
 | 6 | `P2_PLAN_v1.0_PENDING.md` | Claude | P2 계획서 v1.0 승인 대기판(2026-12-16 승인됨 → `docs/P2_PLAN.md`) |
 | 6 | `P2_PLAN_v1.0_CHANGES.md` | Claude | v0.1 → v1.0 변경 요약 |
+| 7 | `GPT_P2_PLAN_REVIEW_R2.md` | ChatGPT | v1.0 최종 검토. 승인 권고와 구현 때 확인할 4건(→ `TEST_PLAN.md` Q-A1~Q-D1) |
 | — | `calc/` | Claude | 계획서 수치 검산 스크립트와 출력 (게임 코드 아님) |
 
-사용자 승인 기록: V5-01~V5-08(2026-12-16 00:14 KST), V5-09~V5-14(00:34 KST), V5-15 계획서 승인(05:59 KST). ChatGPT와 Claude의 문서는 의견이며 승인이 아니다.
+사용자 승인 기록: V5-01~V5-08(2026-12-16 00:14 KST), V5-09~V5-14(00:34 KST), V5-15 계획서 승인(05:59 KST), V5-16 R2 보완 수용(06:05 KST). ChatGPT와 Claude의 문서는 의견이며 승인이 아니다.
