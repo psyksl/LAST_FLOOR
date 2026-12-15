@@ -363,3 +363,15 @@ test('D-01 표시되지 않았던 칸에는 허용 오차가 없다: 사거리 2
   assert.ok(ev2.some((e) => e.type === 'harvestFail' && e.reason === 'range'));
   assert.equal(s2.hand.state, 'empty');
 });
+
+// ---- 조정 1라운드: N-37 0.5 → 0.9 ----
+test('N-37 0.9: 사거리 끝의 칸을 누르고 최고 속도로 정반대로 달아나도 채취가 취소되지 않는다', () => {
+  for (const input of ['A', 'C1']) {
+    const s = mk({ input }); fleeToEdge(s, { cx: input === 'A' ? 12.5 : 15.5, cy: 10.5 });
+    const press = input === 'A' ? { e: true, cx: 12.5 } : { lmb: true, cx: 15.5 };
+    const ev = run(s, 1, Object.assign({ mx: -1, cy: 10.5 }, press)).concat(run(s, HT, { mx: -1, cx: press.cx, cy: 10.5 }));
+    assert.equal(ev.filter((e) => e.type === 'harvestCancel').length, 0, input);
+    assert.equal(s.hand.state, 'held', input);
+    assert.ok(distTo(s, 12, 10) > 2.5, '예전 허용 오차(0.5)였다면 취소됐을 거리');
+  }
+});

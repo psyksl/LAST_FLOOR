@@ -1,5 +1,5 @@
 // LAST FLOOR P1 — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1의 N-번호.
-export const BUILD_ID = 'p1-b1';
+export const BUILD_ID = 'p1-b2';
 
 export const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   holdCap: 1,              // N-34 고정
   forwardGuard: 1.6,       // N-35 칸
   inputBuffer: 0.15,       // N-36 초
-  harvestRangeSlack: 0.5,  // N-37 칸
+  harvestRangeSlack: 0.9,  // N-37 칸 (조정 1라운드: 0.5 → 0.9, 범위 0~1.0)
 
   projSpeed: 18,           // N-40 칸/초
   projRange: 9,            // N-41 칸
@@ -46,6 +46,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   holeSlowMult: 0.70,      // N-61 (프리셋 holeSlow가 켜졌을 때만)
 
   camViewW: 16, camViewH: 9, // N-70 칸
+  camWideH: 12,              // N-70 범위(세로 9~13) 안의 넓은 추적 K2. 가로는 16:9 비례(21.33칸)
   arenaMargin: 1,            // 외곽 벽 두께(표시용) 칸
   minimapPitch: 6,           // N-73 px (1080p 기준)
   hitStopMs: 50,             // N-74 시각 전용
@@ -56,7 +57,7 @@ export const DEFAULT_CONFIG = Object.freeze({
 export const DEFAULT_PRESET = Object.freeze({
   mode: 'slice',     // 'slice' 90초 런 | 'practice' 적 없는 연습
   input: 'A',        // 'A' | 'B' | 'C1' | 'C2'
-  camera: 'K1',      // 'K1' 추적 | 'K3' 전체 고정
+  camera: 'K1',      // 'K1' 추적 16×9 | 'K2' 추적(넓게) 세로 12칸 | 'K3' 전체 고정
   fall: 'F2',        // 'F1' 즉시 패배 | 'F2' 피해 후 복귀
   holeSlow: false,   // 선택 실험
   terrain: false,    // 선택 실험: 구멍이 미리 있는 초기 상태

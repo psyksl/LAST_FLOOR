@@ -47,7 +47,7 @@ function snap(page) {
       hand: st.hand.state, handCell: [st.hand.cx, st.hand.cy], floor, initial: st.initialTiles,
       enemies: st.enemies.map((e) => ({ id: e.id, x: e.x, y: e.y, entered: e.entered })),
       proj: st.projectiles.length, stats: JSON.parse(JSON.stringify(st.stats)),
-      cursor: [st.cursorX, st.cursorY], candidate: st.candidate, violations: a.invariantViolations.slice(),
+      preset: { input: st.preset.input, camera: st.preset.camera, fall: st.preset.fall }, cursor: [st.cursorX, st.cursorY], candidate: st.candidate, violations: a.invariantViolations.slice(),
       cam: a.cam ? { scale: a.cam.scale, ox: a.cam.ox, oy: a.cam.oy } : null, muted: a.audio.muted, debug: a.debug,
     };
   });

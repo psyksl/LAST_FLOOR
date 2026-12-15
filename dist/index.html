@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LAST FLOOR P1 (p1-b1)</title>
+<title>LAST FLOOR P1 (p1-b2)</title>
 <style>
   html, body { margin: 0; height: 100%; background: #05070b; color: #e8eef5; overflow: hidden;
     font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "WenQuanYi Zen Hei", sans-serif; }
@@ -61,7 +61,7 @@
       <div class="seg" data-key="input"><button data-val="A">A · E 채취</button><button data-val="C1">C1 · 자동 채취</button><button data-val="C2">C2 · 원클릭</button><button data-val="B">B · 클릭 채취 (선택)</button></div>
       <div class="help" data-help="input"></div></div>
     <div class="row"><label>카메라</label>
-      <div class="seg" data-key="camera"><button data-val="K1">추적</button><button data-val="K3">전체 고정</button></div>
+      <div class="seg" data-key="camera"><button data-val="K1">추적</button><button data-val="K2">추적(넓게)</button><button data-val="K3">전체 고정</button></div>
       <div class="help" data-help="camera"></div></div>
     <div class="row"><label>추락</label>
       <div class="seg" data-key="fall"><button data-val="F2">피해 후 복귀</button><button data-val="F1">즉시 패배</button></div>
@@ -81,10 +81,10 @@
     </div>
 
     <div class="guide">
-      <b>권장 순서 (필수 런 5회, 약 8분)</b><br>
+      <b>권장 순서 (필수 런 6회, 약 9분)</b><br>
       ① 연습 1~2분: 움직여 보고, 발판을 들어 원래 자리와 다른 자리에 놓아 봅니다.<br>
       ② 90초 런을 입력 <b>A → C1 → C2</b> 순서로 한 번씩 (카메라 추적, 추락 피해 후 복귀 그대로).<br>
-      ③ 고른 입력으로 카메라만 <b>전체 고정</b>으로 바꿔 한 번.<br>
+      ③ 고른 입력으로 카메라만 <b>추적(넓게)</b>와 <b>전체 고정</b>으로 바꿔 한 번씩.<br>
       ④ 고른 조합으로 추락만 <b>즉시 패배</b>로 바꿔 한 번.<br>
       한 번에 한 가지만 바꿉니다. 모든 런은 같은 적 등장 일정을 씁니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
     </div>
@@ -123,7 +123,7 @@
 'use strict';
 // ---- config.js ----
 // LAST FLOOR P1 — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1의 N-번호.
-const BUILD_ID = 'p1-b1';
+const BUILD_ID = 'p1-b2';
 
 const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -147,7 +147,7 @@ const DEFAULT_CONFIG = Object.freeze({
   holdCap: 1,              // N-34 고정
   forwardGuard: 1.6,       // N-35 칸
   inputBuffer: 0.15,       // N-36 초
-  harvestRangeSlack: 0.5,  // N-37 칸
+  harvestRangeSlack: 0.9,  // N-37 칸 (조정 1라운드: 0.5 → 0.9, 범위 0~1.0)
 
   projSpeed: 18,           // N-40 칸/초
   projRange: 9,            // N-41 칸
@@ -170,6 +170,7 @@ const DEFAULT_CONFIG = Object.freeze({
   holeSlowMult: 0.70,      // N-61 (프리셋 holeSlow가 켜졌을 때만)
 
   camViewW: 16, camViewH: 9, // N-70 칸
+  camWideH: 12,              // N-70 범위(세로 9~13) 안의 넓은 추적 K2. 가로는 16:9 비례(21.33칸)
   arenaMargin: 1,            // 외곽 벽 두께(표시용) 칸
   minimapPitch: 6,           // N-73 px (1080p 기준)
   hitStopMs: 50,             // N-74 시각 전용
@@ -180,7 +181,7 @@ const DEFAULT_CONFIG = Object.freeze({
 const DEFAULT_PRESET = Object.freeze({
   mode: 'slice',     // 'slice' 90초 런 | 'practice' 적 없는 연습
   input: 'A',        // 'A' | 'B' | 'C1' | 'C2'
-  camera: 'K1',      // 'K1' 추적 | 'K3' 전체 고정
+  camera: 'K1',      // 'K1' 추적 16×9 | 'K2' 추적(넓게) 세로 12칸 | 'K3' 전체 고정
   fall: 'F2',        // 'F1' 즉시 패배 | 'F2' 피해 후 복귀
   holeSlow: false,   // 선택 실험
   terrain: false,    // 선택 실험: 구멍이 미리 있는 초기 상태
@@ -322,13 +323,13 @@ function smartCandidate(state, cursorX, cursorY) {
 }
 
 // 설치 가능 여부. 실패 사유 또는 ''.
-function placeBlockReason(state, cx, cy) {
+function placeBlockReason(state, cx, cy, extraRange) {
   const g = state.grid, p = state.player;
   if (!inBounds(g, cx, cy)) return 'bounds';
   const i = cy * g.w + cx;
   if (g.inactive[i]) return 'bounds';
   if (g.tile[i] !== HOLE) return 'notHole';
-  if (distToCellCenter(p.x, p.y, cx, cy) > state.cfg.harvestRange + 1e-9) return 'range';
+  if (distToCellCenter(p.x, p.y, cx, cy) > state.cfg.harvestRange + (extraRange || 0) + 1e-9) return 'range';
   if (!(isFloor(g, cx + 1, cy) || isFloor(g, cx - 1, cy) || isFloor(g, cx, cy + 1) || isFloor(g, cx, cy - 1))) return 'noAdjacent';
   return '';
 }
@@ -631,7 +632,8 @@ function tryPlace(state) {
   const tile = state.tiles[h.tileId];
   if (tile.lastTick === state.tick) return;
   const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
-  const reason = placeBlockReason(state, cx, cy);
+  const pv = state.placePreview;
+  const reason = placeBlockReason(state, cx, cy, shownTol(state, pv && pv.ok ? pv : null, cx, cy));
   if (reason !== '') {
     bump(state.stats.placeFails, reason);
     emit(state, 'placeFail', { cx, cy, reason });
@@ -671,6 +673,15 @@ function fire(state) {
   emit(state, 'fire', { dx, dy });
 }
 
+// 표시된 후보·설치 미리보기는 직전 틱 끝의 위치로 계산한 것이고, 입력은 이번 틱의 이동 뒤에 처리한다.
+// 화면에 표시됐던 바로 그 칸에 한해 이번 틱의 실제 이동분(최대 한 틱 거리)만큼 사거리를 너그럽게 본다.
+// 표시된 적 없는 칸에는 적용하지 않는다(사거리 2.0칸 규칙 유지). 결함 D-01, 해석 I-06.
+function shownTol(state, shown, cx, cy) {
+  if (!shown || shown.cx !== cx || shown.cy !== cy) return 0;
+  const p = state.player;
+  return Math.min(Math.hypot(p.x - p.px, p.y - p.py), state.cfg.playerSpeed / state.cfg.tickHz) + EPS;
+}
+
 function emptyHandClick(state, buffered) {
   const h = state.hand, cfg = state.cfg, mode = state.preset.input;
   if (mode === 'A') {
@@ -679,7 +690,7 @@ function emptyHandClick(state, buffered) {
   }
   if (mode === 'B') {
     const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
-    const reason = harvestBlockReason(state, cx, cy, 0);
+    const reason = harvestBlockReason(state, cx, cy, shownTol(state, state.candidate, cx, cy));
     if (reason !== '') {
       bump(state.stats.harvestFails, reason);
       emit(state, 'harvestFail', { cx, cy, reason });
@@ -694,7 +705,7 @@ function emptyHandClick(state, buffered) {
     if (!buffered) { bump(state.stats.harvestFails, 'noTarget'); emit(state, 'harvestFail', { reason: 'noTarget' }); }
     return;
   }
-  const reason = harvestBlockReason(state, cand.cx, cand.cy, 0);
+  const reason = harvestBlockReason(state, cand.cx, cand.cy, shownTol(state, cand, cand.cx, cand.cy));
   if (reason !== '') {
     if (!buffered) { bump(state.stats.harvestFails, reason); emit(state, 'harvestFail', { cx: cand.cx, cy: cand.cy, reason }); }
     return;
@@ -715,7 +726,7 @@ function tryHarvestManual(state) {
   if (h.state === 'held') { emit(state, 'hint', { reason: 'alreadyHeld' }); return; }
   if (h.state !== 'empty') return;
   const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
-  const reason = harvestBlockReason(state, cx, cy, 0);
+  const reason = harvestBlockReason(state, cx, cy, shownTol(state, state.candidate, cx, cy));
   if (reason !== '') {
     bump(state.stats.harvestFails, reason);
     emit(state, 'harvestFail', { cx, cy, reason });
@@ -1114,7 +1125,7 @@ function loopAlpha(loop) { return Math.min(1, Math.max(0, loop.acc / loop.dt)); 
 // 카메라와 화면 배치(순수 함수). 화면 좌표는 16:9 뷰포트(vw x vh) 기준 px.
 // 흔들림 오프셋도 변환에 포함하므로 표시와 커서의 월드 좌표가 항상 일치한다.
 
-// mode: 'K1' 추적 | 'K3' 전체 고정
+// mode: 'K1' 추적(16×9칸) | 'K2' 추적(넓게, 세로 camWideH칸) | 'K3' 전체 고정
 function makeCamera(mode, vw, vh, px, py, cfg, shakeX, shakeY) {
   const m = cfg.arenaMargin;
   let scale, cx, cy;
@@ -1122,10 +1133,16 @@ function makeCamera(mode, vw, vh, px, py, cfg, shakeX, shakeY) {
     scale = Math.min(vw / (cfg.mapW + 2 * m), vh / (cfg.mapH + 2 * m));
     cx = cfg.mapW / 2; cy = cfg.mapH / 2;
   } else {
-    scale = Math.min(vw / cfg.camViewW, vh / cfg.camViewH);
+    const viewH = mode === 'K2' ? cfg.camWideH : cfg.camViewH;
+    const viewW = mode === 'K2' ? cfg.camWideH * 16 / 9 : cfg.camViewW;
+    scale = Math.min(vw / viewW, vh / viewH);
     const hw = vw / scale / 2, hh = vh / scale / 2;
-    cx = Math.min(cfg.mapW + m - hw, Math.max(-m + hw, px));
-    cy = Math.min(cfg.mapH + m - hh, Math.max(-m + hh, py));
+    // 위쪽은 HUD 띠(상태·시간·미니맵 패널)의 아래 끝이 맵 첫 줄의 위 끝에 닿을 때 멈춘다.
+    // 벽 두께만큼만 올라가면 위쪽 구석에 선 플레이어와 북쪽 문 표시가 패널에 가려진다(해석 I-07).
+    const mTop = Math.max(m, hudBandBottom(vw, vh, cfg, mode) / scale);
+    // 가시 범위가 경기장(벽 포함)보다 넓은 축은 가운데에 고정한다.
+    cx = 2 * hw >= cfg.mapW + 2 * m ? cfg.mapW / 2 : Math.min(cfg.mapW + m - hw, Math.max(-m + hw, px));
+    cy = 2 * hh >= cfg.mapH + m + mTop ? (cfg.mapH + m - mTop) / 2 : Math.min(cfg.mapH + m - hh, Math.max(-mTop + hh, py));
   }
   return {
     mode, scale, vw, vh,
@@ -1151,6 +1168,32 @@ function minimapViewport(cam, cfg) {
     x0: Math.max(0, Math.min(cfg.mapW, v.x0)), y0: Math.max(0, Math.min(cfg.mapH, v.y0)),
     x1: Math.max(0, Math.min(cfg.mapW, v.x1)), y1: Math.max(0, Math.min(cfg.mapH, v.y1)),
   };
+}
+
+// 스폰 예고 화살표를 그릴 위치(px). s = 문 중심의 화면 좌표, rects = HUD 패널과 아래쪽 안내문.
+// 문이 화면 밖이거나, 화면 안이어도 패널에 가려져 있으면 위치를 돌려준다. 문이 그대로 보이면 null.
+// 화살표는 패널 글자를 가리지 않도록 패널 바로 아래(위쪽 패널) 또는 위(아래쪽 안내문)로 비켜 놓는다.
+function warnArrowPos(s, vw, vh, rects, u) {
+  const pad = 46 * u, gap = 30 * u, cover = 10 * u;
+  const onScreen = s.x >= 0 && s.x <= vw && s.y >= 0 && s.y <= vh;
+  if (onScreen) {
+    let covered = false;
+    for (const r of rects) if (s.x >= r.x - cover && s.x <= r.x + r.w + cover && s.y >= r.y - cover && s.y <= r.y + r.h + cover) covered = true;
+    if (!covered) return null;
+  }
+  const ex = Math.min(vw - pad, Math.max(pad, s.x));
+  let ey = Math.min(vh - pad, Math.max(pad, s.y));
+  for (const r of rects) {
+    if (ex < r.x - gap || ex > r.x + r.w + gap || ey < r.y - gap || ey > r.y + r.h + gap) continue;
+    ey = r.y < vh / 2 ? r.y + r.h + gap + 6 * u : r.y - gap - 6 * u;
+  }
+  return { x: ex, y: ey };
+}
+
+// 화면 위쪽 HUD 띠의 아래 끝(px). 추적 카메라가 위쪽에서 멈추는 위치를 정한다.
+function hudBandBottom(vw, vh, cfg, mode) {
+  const L = hudLayout(vw, vh, cfg, mode);
+  return Math.max(L.status.y + L.status.h, L.top.y + L.top.h, L.minimap.panel.y + L.minimap.panel.h);
 }
 
 // HUD 배치. u = vh/1080. 전투 입력을 받지 않는 영역(blockRects)도 함께 돌려준다.
@@ -1494,7 +1537,7 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
   // 하단: 프리셋과 조작 안내
   setFont(ctx, 16 * u, false);
   const pr = state.preset;
-  const line1 = '입력 ' + pr.input + ' · 카메라 ' + (pr.camera === 'K1' ? '추적' : '고정') + ' · 추락 ' + (pr.fall === 'F2' ? '피해 후 복귀' : '즉시 패배') +
+  const line1 = '입력 ' + pr.input + ' · 카메라 ' + (pr.camera === 'K1' ? '추적' : pr.camera === 'K2' ? '추적(넓게)' : '고정') + ' · 추락 ' + (pr.fall === 'F2' ? '피해 후 복귀' : '즉시 패배') +
     (pr.holeSlow ? ' · 구멍 감속' : '') + (pr.terrain ? ' · 지형 시나리오' : '') + (info.muted ? ' · 음소거' : '');
   const line2 = 'WASD 이동 · ' + INPUT_HELP[pr.input] + ' · 우클릭 설치 · ESC 정지 · M 음소거';
   const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width);
@@ -1534,19 +1577,12 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
     ctx.lineWidth = 18 * u; ctx.strokeRect(0, 0, cam.vw, cam.vh);
   }
 
-  // 화면 밖 스폰 예고: 화면 가장자리 방향 표시(HUD 패널에 가리지 않도록 가장 위에 그린다)
+  // 스폰 예고 방향 표시: 문이 화면 밖이거나 HUD 패널·안내문에 가려져 있을 때(가장 위에 그린다)
   for (const id of warn) {
     const d = state.doors[id], s = worldToScreen(cam, d.x, d.y);
-    const pad = 46 * u;
-    if (s.x >= 0 && s.x <= cam.vw && s.y >= 0 && s.y <= cam.vh) continue;
-    const ex = Math.min(cam.vw - pad, Math.max(pad, s.x));
-    let ey = Math.min(cam.vh - pad, Math.max(pad, s.y));
-    // 패널 글자를 가리지 않도록 패널 바로 아래(위쪽 패널) 또는 위(아래쪽 안내)로 비켜 그린다.
-    const gap = 30 * u;
-    for (const r of layout.blockRects.concat([helpRect])) {
-      if (ex < r.x - gap || ex > r.x + r.w + gap || ey < r.y - gap || ey > r.y + r.h + gap) continue;
-      ey = r.y < cam.vh / 2 ? r.y + r.h + gap + 6 * u : r.y - gap - 6 * u;
-    }
+    const ap = warnArrowPos(s, cam.vw, cam.vh, layout.blockRects.concat([helpRect]), u);
+    if (!ap) continue;
+    const ex = ap.x, ey = ap.y;
     const ang = Math.atan2(s.y - ey, s.x - ex);
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
     ctx.fillStyle = blink ? COLOR.amber : '#a8741f';
@@ -1700,7 +1736,7 @@ const OPTION_HELP = {
     C2: '좌클릭 한 번으로 강조된 칸을 채취해서 바로 던집니다. 들고 다니려면 E로 채취합니다.',
     B: '좌클릭으로 커서 칸을 채취하고 한 번 더 좌클릭해서 던집니다. (선택 비교)',
   },
-  camera: { K1: '플레이어를 따라가며 16×9칸을 보여 줍니다.', K3: '경기장 전체를 한 화면에 고정해서 보여 줍니다.' },
+  camera: { K1: '플레이어를 따라가며 16×9칸을 보여 줍니다.', K2: '플레이어를 따라가되 더 넓게 봅니다. 가로는 경기장 전체, 세로는 12칸입니다. (조정 1라운드에서 추가)', K3: '경기장 전체를 한 화면에 고정해서 보여 줍니다.' },
   fall: { F2: '떨어지면 최대 체력의 35%를 잃고 직전 위치로 돌아옵니다.', F1: '떨어지면 그 자리에서 런이 끝납니다. (기획 원안)' },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다. 비교 런은 이쪽을 권장합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
 };
@@ -2068,7 +2104,7 @@ function applyParams(pm) {
   const s = app.sel;
   if (pm.mode === 'slice' || pm.mode === 'practice') s.mode = pm.mode;
   if (['A', 'B', 'C1', 'C2'].indexOf(pm.input) >= 0) s.input = pm.input;
-  if (pm.camera === 'K1' || pm.camera === 'K3') s.camera = pm.camera;
+  if (pm.camera === 'K1' || pm.camera === 'K2' || pm.camera === 'K3') s.camera = pm.camera;
   if (pm.fall === 'F1' || pm.fall === 'F2') s.fall = pm.fall;
   if (pm.holeSlow === '1') s.holeSlow = true;
   if (pm.terrain === '1') s.terrain = true;

@@ -16,7 +16,14 @@ function runOne(presetO, cfgO, botOrFactory) {
   return { time: st.time, done: st.completed, reason: st.overReason, kills: s.kills, shots: s.shots, hits: s.hits, misses: s.misses,
     falls: s.falls.length, contact: s.contactDamage, floor: floorCount(st), reach: reachableRegionSize(st), viol, hp: st.player.hp,
     cancelRange: s.harvestCancels.range || 0, cancelFwd: s.harvestCancels.forward || 0, harvests: s.harvestManual + s.harvestAuto,
-    cycle: s.cycleTimes.slice().sort((a, b) => a - b)[s.cycleTimes.length >> 1] || 0, autoFall: s.autoHarvestThenFall };
+    cycle: s.cycleTimes.slice().sort((a, b) => a - b)[s.cycleTimes.length >> 1] || 0, autoFall: s.autoHarvestThenFall,
+    fails: Object.assign({}, s.harvestFails) };
+}
+// 채취 시작이 거절된 횟수(사유별, 전체 런 합계). p1-b1의 결함 D-01을 놓친 뒤 추가한 항목.
+function failSum(rows) {
+  const o = {};
+  for (const r of rows) for (const k of Object.keys(r.fails)) o[k] = (o[k] || 0) + r.fails[k];
+  return o;
 }
 function agg(rows) {
   const m = (f) => rows.reduce((a, r) => a + f(r), 0) / rows.length;
@@ -25,7 +32,7 @@ function agg(rows) {
     완주: rows.filter((r) => r.done).length + '/' + rows.length, 평균생존초: m((r) => r.time).toFixed(1), 평균처치: m((r) => r.kills).toFixed(1),
     평균발사: m((r) => r.shots).toFixed(1), 명중률: shots ? Math.round(100 * hits / shots) + '%' : '-', 사이클중앙값초: m((r) => r.cycle).toFixed(2),
     평균추락: m((r) => r.falls).toFixed(2), 평균접촉피해: m((r) => r.contact).toFixed(0), 평균남은발판: m((r) => r.floor).toFixed(0),
-    평균도달구역: m((r) => r.reach).toFixed(0), 평균채취: m((r) => r.harvests).toFixed(1), 평균취소_사거리: m((r) => r.cancelRange).toFixed(1), 평균취소_전방: m((r) => r.cancelFwd).toFixed(1), 자동채취직후추락: rows.reduce((a, r) => a + r.autoFall, 0), 위반: rows.reduce((a, r) => a + r.viol, 0),
+    평균도달구역: m((r) => r.reach).toFixed(0), 평균채취: m((r) => r.harvests).toFixed(1), 평균취소_사거리: m((r) => r.cancelRange).toFixed(1), 평균취소_전방: m((r) => r.cancelFwd).toFixed(1), 자동채취직후추락: rows.reduce((a, r) => a + r.autoFall, 0), 채취실패_사유별합계: failSum(rows), 위반: rows.reduce((a, r) => a + r.viol, 0),
   };
 }
 const seeds = []; for (let i = 0; i < N; i++) seeds.push(20261215 + i * 7919);
@@ -36,8 +43,8 @@ table['이동 사격 봇 C2/F2 구멍감속'] = agg(seeds.map((seed) => runOne({
 table['이동 사격 봇 C2/F2 지형'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2', terrain: true }, { seed }, makeKiteBot)));
 table['C2 방향: 발사 시점 조준(채택)'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2' }, { seed, c2AimLock: false }, makeKiteBot)));
 table['C2 방향: 클릭 시점 고정(비교)'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2' }, { seed, c2AimLock: true }, makeKiteBot)));
-table['참고: C2, 완료 허용 오차 0.5(현재값)'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2' }, { seed, harvestRangeSlack: 0.5 }, makeKiteBot)));
-table['참고: C2, 완료 허용 오차 0.9(조정 범위 안)'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2' }, { seed, harvestRangeSlack: 0.9 }, makeKiteBot)));
+table['참고: C2, 완료 허용 오차 0.5(p1-b1 값)'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2' }, { seed, harvestRangeSlack: 0.5 }, makeKiteBot)));
+table['참고: C2, 완료 허용 오차 0.9(현재값)'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2' }, { seed, harvestRangeSlack: 0.9 }, makeKiteBot)));
 for (const input of ['A', 'B', 'C1', 'C2']) for (const fall of ['F2', 'F1'])
   table['제자리 봇 ' + input + '/' + fall] = agg(seeds.map((seed) => runOne({ input, fall }, { seed }, basicBot)));
 table['제자리 봇 C2/F2 구멍감속'] = agg(seeds.map((seed) => runOne({ input: 'C2', fall: 'F2', holeSlow: true }, { seed }, basicBot)));

@@ -354,7 +354,14 @@ async function scCamera() {
   a = await L.snap(page);
   C.ok(a.floor === 398, '남은 바닥 수치 398', a.floor);
   // 회색 테두리: 플레이어 (9.5,9.5) → 가시 범위 x 1.5~17.5, y 5~14 (명세에서 계산)
-  const edge = async (wx, wy) => { const c = await pixel(page, mm.x + wx * mm.pitch, mm.y + wy * mm.pitch); return c[0] > 150 && c[1] > 150 && c[2] > 150; };
+  // 테두리 선(두께 1.5px)이 픽셀 경계에 걸칠 수 있으므로 위아래·좌우 반 픽셀도 함께 본다
+  const edge = async (wx, wy) => {
+    for (const [dx, dy] of [[0, 0], [-0.5, -0.5], [0.5, 0.5]]) {
+      const c = await pixel(page, mm.x + wx * mm.pitch + dx, mm.y + wy * mm.pitch + dy);
+      if (c[0] > 150 && c[1] > 150 && c[2] > 150) return true;
+    }
+    return false;
+  };
   C.ok(await edge(6, 5) && await edge(6, 14) && await edge(1.5, 7) && await edge(17.5, 7), 'K1 미니맵 회색 테두리 = 가시 범위(1.5~17.5, 5~14)');
   await shot(page, 'camera_01_k1_minimap');
   // 이동 중 조준: 누르는 순간의 화면 변환을 기록해 두고, 실제로 채취된 칸과 비교한다
@@ -384,12 +391,22 @@ async function scCamera() {
   await hold(page, ['KeyA', 'KeyW'], 320); await L.waitTicks(page, 6);
   a = await L.snap(page);
   C.ok(Math.abs(a.player.x - 0.3) < 1e-6 && Math.abs(a.player.y - 0.3) < 1e-6, '경기장 구석에서 벽에 막힘(0.3, 0.3)', a.player.x + ',' + a.player.y);
-  await page.mouse.move(200, 200); await L.waitTicks(page, 3);   // 월드 (1.5,1.5) → 칸 (1,1)
+  // 위쪽은 HUD 띠(130px = 1.625칸)만큼 올라가 멈춘다(I-07): 화면 (200,250) = 월드 (200/80 - 1, 250/80 - 1.625) = (1.5,1.5) → 칸 (1,1)
+  await page.mouse.move(200, 250); await L.waitTicks(page, 3);
   await press(page, 'KeyE'); await L.waitTicks(page, 14);
   a = await L.snap(page);
-  C.ok(a.hand === 'held' && a.handCell[0] === 1 && a.handCell[1] === 1 && await holeShown(page, 1, 1), 'K1 구석(카메라 고정 구간): 화면 (200,200) → 칸 (1,1)', JSON.stringify(a.handCell));
+  C.ok(a.hand === 'held' && a.handCell[0] === 1 && a.handCell[1] === 1 && await holeShown(page, 1, 1), 'K1 구석(카메라 고정 구간): 화면 (200,250) → 칸 (1,1)', JSON.stringify(a.handCell));
   await shot(page, 'camera_02_k1_corner');
-  C.ok(await edge(0, 4) && await edge(8, 8) && await edge(15, 5), 'K1 구석 미니맵 테두리 = (0~15, 0~8)로 잘림');
+  const inside = await pixel(page, mm.x + 8 * mm.pitch + 1, mm.y + 6 * mm.pitch + 1), below = await pixel(page, mm.x + 8 * mm.pitch + 1, mm.y + 9 * mm.pitch + 1);
+  C.ok(await edge(0, 4) && await edge(8, 7.375) && await edge(15, 5) && isGreen(inside) && isGreen(below), 'K1 구석 미니맵 테두리 = (0~15, 0~7.375)로 잘림');
+  const k1c = await page.evaluate(() => { const ap = window.__LF.app, c = ap.cam, l = ap.layout, p = ap.state.player; return { mapTop: c.oy, band: Math.max(l.status.y + l.status.h, l.top.y + l.top.h, l.minimap.panel.y + l.minimap.panel.h), py: p.y * c.scale + c.oy }; });
+  C.ok(Math.abs(k1c.mapTop - 130) < 1e-6 && k1c.band === 130 && k1c.py > 130, 'K1 맨 위: HUD 띠 아래 끝(130px) = 맵 첫 줄 위 끝, 플레이어가 패널 아래로 들어가지 않음', JSON.stringify(k1c));
+  // 오른쪽 위 구석: 미니맵 패널이 플레이어를 가리지 않는다(p1-b1에서는 반쯤 가려졌다)
+  await clickWorld(page, 6.5, 6.5, 'left'); await L.waitTicks(page, 40);
+  await hold(page, ['KeyD'], 330); await L.waitTicks(page, 6);
+  const tr = await page.evaluate(() => { const ap = window.__LF.app, c = ap.cam, p = ap.state.player; const x = p.x * c.scale + c.ox, y = p.y * c.scale + c.oy; return { wx: p.x, wy: p.y, x, y, under: ap.layout.blockRects.some((r) => x > r.x - 24 && x < r.x + r.w + 24 && y > r.y - 24 && y < r.y + r.h + 24) }; });
+  C.ok(Math.abs(tr.wx - 19.7) < 1e-6 && Math.abs(tr.wy - 0.3) < 1e-6 && !tr.under, 'K1 오른쪽 위 구석(19.7, 0.3): 플레이어(반경 포함)가 미니맵 패널과 겹치지 않음', JSON.stringify(tr));
+  await shot(page, 'camera_02b_k1_corner_top_right');
   await s.browser.close(); C.ok(s.errors.length === 0, 'K1 콘솔 오류 0', s.errors.join('|'));
 
   // K3: 전체 고정. 배율 = 720/22, 맵 중앙 = 화면 중앙
@@ -531,7 +548,8 @@ async function scStress() {
   await press(page, 'Escape'); await L.waitUi(page, 'paused');
   await page.click('#btnPauseEnd'); await L.waitUi(page, 'result');
   const txt = await page.inputValue('#summary');
-  C.ok(txt.indexOf('LAST FLOOR p1-b1 측정 요약') === 0 && txt.indexOf('진행 중(중단)') > 0 && txt.indexOf('90초 완주 아님') > 0, '중단한 런은 완주로 기록하지 않음');
+  const bid = await page.evaluate(() => window.__LF.buildId);
+  C.ok(txt.indexOf('LAST FLOOR ' + bid + ' 측정 요약') === 0 && txt.indexOf('진행 중(중단)') > 0 && txt.indexOf('90초 완주 아님') > 0, '중단한 런은 완주로 기록하지 않음');
   await page.click('#btnCopy'); await sleep(200);
   const msg = await page.textContent('#copyMsg');
   C.ok(msg.length > 0, '요약 복사 버튼 응답', msg);
@@ -664,18 +682,144 @@ async function autoRun(opts) {
   await s.browser.close();
   return finish(s, C);
 }
+// ------------------------------------------------------------------
+// 4b. 넓은 추적 카메라 K2(조정 1라운드): 설정 화면에서 선택, 조준, 미니맵, HUD와 북쪽 문
+async function scCameraK2() {
+  const C = L.makeChecker('camera_k2');
+  // 설정 화면의 버튼으로 고른다(주소 인자 아님)
+  let s = await L.open({ query: Q({ mode: 'practice', input: 'A', fall: 'F2', mute: 1 }) });
+  let page = s.page;
+  await L.waitUi(page, 'menu');
+  await page.click('[data-key=camera] [data-val=K2]'); await sleep(150);
+  const help = await page.evaluate(() => document.querySelector('[data-help=camera]').textContent);
+  C.ok(/12칸/.test(help), '설정 화면: 추적(넓게) 선택 시 설명 표시', help);
+  await shot(page, 'k2_00_menu');
+  await page.click('#btnStart'); await L.waitUi(page, 'playing'); await L.waitTicks(page, 5);
+  let a = await L.snap(page);
+  C.ok(a.preset.camera === 'K2' && Math.abs(a.cam.scale - 60) < 1e-6, '설정 화면에서 고른 K2 적용, 배율 60px/칸(1280×720, 세로 12칸)', a.preset.camera + ' ' + a.cam.scale);
+  // 명세에서 직접 계산: 가로 21.33칸 → 카메라 중심 x는 9.667~10.333로 제한. 플레이어 (9.5,9.5) → 중심 (9.667, 9.5)
+  // 가로 21.33칸 ≥ 경기장 22칸에 가까워 카메라 중심 x는 9.667~10.333로 제한된다. 플레이어 x 9.5 → 화면 왼쪽 끝 = 월드 -1
+  const X2 = (wx) => (wx + 1) * 60, Y = (wy) => 360 + (wy - 9.5) * 60;
+  await page.mouse.move(X2(11.5), Y(9.5)); await L.waitTicks(page, 3);
+  await press(page, 'KeyE'); await L.waitTicks(page, 14);
+  a = await L.snap(page);
+  C.ok(a.hand === 'held' && a.handCell[0] === 11 && a.handCell[1] === 9 && await holeShown(page, 11, 9), 'K2 정지: 명세 좌표 (750,360) → 칸 (11,9) 채취', JSON.stringify(a.handCell));
+  await page.mouse.click(X2(11.5), Y(9.5), { button: 'right' }); await L.waitTicks(page, 4);
+  a = await L.snap(page);
+  C.ok(a.hand === 'empty' && a.floor === 400, 'K2: 원위치 설치', a.hand + ' ' + a.floor);
+  const mm = await page.evaluate(() => { const m = window.__LF.app.layout.minimap; return { x: m.x, y: m.y, pitch: m.pitch }; });
+  const edge = async (wx, wy) => { const c = await pixel(page, mm.x + wx * mm.pitch, mm.y + wy * mm.pitch); return c[0] > 150 && c[1] > 150 && c[2] > 150; };
+  C.ok(await edge(5, 3.5) && await edge(5, 15.5) && await edge(0, 8) && await edge(20, 8), 'K2 미니맵 회색 테두리 = 가시 범위(0~20, 3.5~15.5)');
+  const inner = await pixel(page, mm.x + 5 * mm.pitch + 1, mm.y + 5 * mm.pitch + 1);
+  C.ok(isGreen(inner), 'K2 미니맵 도트 녹색 유지', inner.join(','));
+  await shot(page, 'k2_01_center');
+  // 이동 중 조준: 누르는 순간의 화면 변환으로 기대 칸을 계산
+  await page.evaluate(() => {
+    window.__clicks = [];
+    window.addEventListener('keydown', (ev) => {
+      if (ev.code !== 'KeyE') return;
+      const ap = window.__LF.app, c = ap.cam;
+      window.__clicks.push({ mx: ap.input.mx, my: ap.input.my, scale: c.scale, ox: c.ox, oy: c.oy });
+    }, true);
+  });
+  await page.mouse.move(700, 300);
+  await page.keyboard.down('KeyW'); await L.waitTicks(page, 25);
+  await press(page, 'KeyE'); await L.waitTicks(page, 2);
+  const mid = await L.snap(page);
+  await L.waitTicks(page, 14); await page.keyboard.up('KeyW');
+  const ck = (await page.evaluate(() => window.__clicks))[0];
+  const exp = [Math.floor((ck.mx - ck.ox) / ck.scale), Math.floor((ck.my - ck.oy) / ck.scale)];
+  C.ok(mid.handCell && mid.handCell[0] === exp[0] && mid.handCell[1] === exp[1], 'K2 이동 중: 커서 아래 칸이 채취 대상', 'expected ' + exp + ' got ' + JSON.stringify(mid.handCell));
+  // 맨 위로: 카메라가 멈추고 북쪽 문 표시가 시간 패널에 가리지 않는다
+  await clickWorld(page, 15.5, (await L.snap(page)).player.y, 'left'); await L.waitTicks(page, 40);
+  await hold(page, ['KeyW'], 200); await L.waitTicks(page, 6);
+  a = await L.snap(page);
+  C.ok(Math.abs(a.player.y - 0.3) < 1e-6, 'K2: 북쪽 벽에 막힘', a.player.y);
+  const lay = await page.evaluate(() => { const l = window.__LF.app.layout, c = window.__LF.app.cam; return { top: l.top, mapTop: c.oy, doorTop: -0.9 * c.scale + c.oy, band: Math.max(l.status.y + l.status.h, l.top.y + l.top.h, l.minimap.panel.y + l.minimap.panel.h) }; });
+  C.ok(Math.abs(lay.mapTop - 130) < 1e-6 && lay.band === 130 && lay.doorTop > lay.top.y + lay.top.h, 'K2 맨 위: HUD 띠 아래 끝(130px) = 맵 첫 줄 위 끝, 북쪽 문 표시가 시간 패널 아래쪽에 보임', JSON.stringify(lay));
+  C.ok(await edge(5, 0) && await edge(5, 12 - 130 / 60) && await edge(0, 5) && await edge(20, 5), 'K2 맨 위 미니맵 테두리 = (0~20, 0~9.83)');
+  await page.mouse.move(X2(3.5), 130 + 60 * 3.5); await L.waitTicks(page, 3);
+  await shot(page, 'k2_02_top');
+  // 왼쪽 위 구석
+  await hold(page, ['KeyA'], 200); await L.waitTicks(page, 6);
+  await page.mouse.move(X2(1.5), 130 + 1.5 * 60); await L.waitTicks(page, 3);   // 월드 (1.5,1.5): 맵 첫 줄 위 끝이 화면 y 130
+  await press(page, 'KeyE'); await L.waitTicks(page, 14);
+  a = await L.snap(page);
+  const pc = await page.evaluate(() => { const ap = window.__LF.app, c = ap.cam, p = ap.state.player; const x = p.x * c.scale + c.ox, y = p.y * c.scale + c.oy; return { x, y, under: ap.layout.blockRects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) }; });
+  C.ok(a.hand === 'held' && a.handCell[0] === 1 && a.handCell[1] === 1, 'K2 구석: 명세 좌표 → 칸 (1,1) 채취', JSON.stringify(a.handCell));
+  C.ok(!pc.under && pc.y > 130, 'K2 왼쪽 위 구석: 플레이어가 HUD 패널 아래로 들어가지 않음', JSON.stringify(pc));
+  await shot(page, 'k2_03_corner');
+  await s.browser.close(); C.ok(s.errors.length === 0 && s.blocked.length === 0, 'K2 콘솔 오류 0, 외부 요청 0', s.errors.join('|'));
+
+  // 다른 해상도: 1920×1080과 사용자 창 크기(1619×910)에서 배치 확인
+  for (const [w, h] of [[1920, 1080], [1619, 910]]) {
+    s = await L.open({ width: w, height: h, query: Q({ auto: 1, mode: 'slice', input: 'C1', camera: 'K2', fall: 'F2', holeSlow: 1, mute: 1 }) });
+    page = s.page;
+    await L.waitUi(page, 'playing');
+    await hold(page, ['KeyW'], 150);
+    await page.waitForFunction(() => window.__LF.app.state.time > 5, null, { timeout: 20000 });
+    const l2 = await page.evaluate(() => { const l = window.__LF.app.layout, c = window.__LF.app.cam, a2 = window.__LF.app; const p = a2.state.player; return { vw: a2.vw, vh: a2.vh, top: l.top, status: l.status, mini: l.minimap.panel, mapTop: c.oy, band: Math.max(l.status.y + l.status.h, l.top.y + l.top.h, l.minimap.panel.y + l.minimap.panel.h), py: p.y * c.scale + c.oy, pyWorld: p.y, rows: a2.vh / c.scale }; });
+    C.ok(Math.abs(l2.rows - 12) < 1e-6 && l2.pyWorld < 1 && Math.abs(l2.mapTop - l2.band) < 1e-6 && l2.py > l2.band && l2.status.x + l2.status.w < l2.top.x && l2.top.x + l2.top.w < l2.mini.x,
+      'K2 ' + w + '×' + h + ': 세로 12칸, 맨 위에서 HUD 띠가 맵을 덮지 않고 패널끼리 겹침 없음', JSON.stringify(l2));
+    await shot(page, 'k2_04_' + w + 'x' + h + '_top');
+    await s.browser.close(); C.ok(s.errors.length === 0, 'K2 ' + w + '×' + h + ' 콘솔 오류 0', s.errors.join('|'));
+  }
+  // 스폰 예고가 HUD 패널에 가려지는 위치: 플레이어가 오른쪽 아래에 있으면 동쪽 문이 미니맵 패널 아래에 놓인다.
+  // 이때 패널 바로 아래에 예고 화살표가 보여야 한다(p1-b1에서는 화면 밖 문에만 화살표가 있었다).
+  for (const camMode of ['K2', 'K1']) {
+    s = await L.open({ query: Q({ auto: 1, mode: 'slice', input: 'C1', camera: camMode, fall: 'F2', mute: 1, cfg: 'playerMaxHp:100000000' }) });
+    page = s.page;
+    await L.waitUi(page, 'playing');
+    // K2는 오른쪽 아래 구석(화면 위 끝 = 9번째 줄), K1은 오른쪽 벽의 13.6번째 줄 근처(화면 위 끝 = 9.1번째 줄)
+    await page.keyboard.down('KeyD');
+    await page.waitForFunction(() => window.__LF.app.state.player.x > 19.6, null, { timeout: 20000 });
+    await page.keyboard.up('KeyD'); await page.keyboard.down('KeyS');
+    await page.waitForFunction((yMin) => window.__LF.app.state.player.y > yMin, camMode === 'K2' ? 19.6 : 13.5, { timeout: 20000 });
+    await page.keyboard.up('KeyS');
+    // 동쪽 문(id 1)의 예고가 켜져 있고 끝나기까지 0.5초 넘게 남은 순간을 기다린다
+    await page.waitForFunction(() => {
+      const st = window.__LF.app.state;
+      for (let i = st.spawnIdx; i < st.schedule.length; i++) {
+        const sp = st.schedule[i];
+        if (sp.t - st.cfg.spawnWarn > st.time) break;
+        if (sp.door === 1 && sp.t - st.time > 0.5) return true;
+      }
+      return false;
+    }, null, { timeout: 60000 });
+    const g = await page.evaluate(() => {
+      const ap = window.__LF.app, c = ap.cam, l = ap.layout, d = ap.state.doors[1];
+      const sx = d.x * c.scale + c.ox, sy = d.y * c.scale + c.oy, m = l.minimap.panel;
+      const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+      // 패널 아래 60px 띠에서 주황색(예고 화살표) 픽셀 수를 센다
+      const x0 = Math.round((m.x - 10) * ap.dpr), y0 = Math.round((m.y + m.h + 2) * ap.dpr), w = Math.round((m.w + 20) * ap.dpr), h = Math.round(70 * ap.vh / 1080 * ap.dpr);
+      const img = ctx.getImageData(x0, y0, Math.min(w, cv.width - x0), h).data;
+      let amber = 0;
+      for (let i = 0; i < img.length; i += 4) if (img[i] > 150 && img[i + 1] > 90 && img[i + 1] < 200 && img[i + 2] < 110) amber++;
+      return { doorInPanel: sx >= m.x && sx <= m.x + m.w && sy >= m.y && sy <= m.y + m.h, sx, sy, panel: m, amber };
+    });
+    C.ok(g.doorInPanel && g.amber > 150, camMode + ': 미니맵 패널에 가려진 동쪽 문의 스폰 예고 화살표가 패널 아래에 보임', JSON.stringify(g));
+    await shot(page, 'warn_covered_door_' + camMode);
+    await s.browser.close(); C.ok(s.errors.length === 0, camMode + ' 가려진 문 예고: 콘솔 오류 0', s.errors.join('|'));
+  }
+  fs.writeFileSync(path.join(RESULTS, C.name + '.json'), JSON.stringify(C, null, 1));
+  return C;
+}
+
 const RUNS = {
   run_A: { tag: 'A_K1_F2', preset: { input: 'A', camera: 'K1', fall: 'F2' }, shots: [30, 75] },
   run_C1: { tag: 'C1_K1_F2', preset: { input: 'C1', camera: 'K1', fall: 'F2' }, shots: [30, 75] },
   run_C2: { tag: 'C2_K1_F2', preset: { input: 'C2', camera: 'K1', fall: 'F2' }, shots: [12, 30, 55, 75, 88] },
   run_B: { tag: 'B_K1_F2', preset: { input: 'B', camera: 'K1', fall: 'F2' }, shots: [45] },
   run_K3: { tag: 'C2_K3_F2', preset: { input: 'C2', camera: 'K3', fall: 'F2' }, shots: [30, 60, 85] },
+  run_K2: { tag: 'C1_K2_F2_holeSlow', preset: { input: 'C1', camera: 'K2', fall: 'F2', holeSlow: 1 }, shots: [15, 30, 60, 85] },
+  run_K2_1080: { tag: 'C2_K2_F2_1080p', preset: { input: 'C2', camera: 'K2', fall: 'F2' }, shots: [30, 70], width: 1920, height: 1080 },
   run_F1: { tag: 'C2_K1_F1', preset: { input: 'C2', camera: 'K1', fall: 'F1' }, shots: [45] },
   run_slow: { tag: 'C2_K1_F2_holeSlow', preset: { input: 'C2', camera: 'K1', fall: 'F2', holeSlow: 1 }, shots: [60] },
   run_terrain: { tag: 'C2_K1_F2_terrain', preset: { input: 'C2', camera: 'K1', fall: 'F2', terrain: 1 }, shots: [20, 60] },
   run_1080: { tag: 'C2_K1_F2_1080p', preset: { input: 'C2', camera: 'K1', fall: 'F2' }, shots: [40, 80], width: 1920, height: 1080 },
   video_C2: { tag: 'video_C2_K1', preset: { input: 'C2', camera: 'K1', fall: 'F2' }, video: true, videoName: 'run_C2_K1_F2_first35s_auto_input', maxTime: 35 },
   video_K3: { tag: 'video_C2_K3', preset: { input: 'C2', camera: 'K3', fall: 'F2' }, video: true, videoName: 'run_C2_K3_F2_first30s_auto_input', maxTime: 30 },
+  video_K2: { tag: 'video_C1_K2', preset: { input: 'C1', camera: 'K2', fall: 'F2', holeSlow: 1 }, video: true, videoName: 'run_C1_K2_F2_holeSlow_first30s_auto_input', maxTime: 30 },
   video_A: { tag: 'video_A_K1', preset: { input: 'A', camera: 'K1', fall: 'F2' }, video: true, videoName: 'run_A_K1_F2_first25s_auto_input', maxTime: 25 },
 };
 
@@ -832,7 +976,7 @@ async function scMisc() {
 
 const SCENARIOS = {
   timeup: scTimeup, misc: scMisc,
-  basics: scBasics, fall: scFall, presets: scPresets, camera: scCamera, screens: scScreens, stress: scStress, demo: scDemoVideo,
+  basics: scBasics, fall: scFall, presets: scPresets, camera: scCamera, camera_k2: scCameraK2, screens: scScreens, stress: scStress, demo: scDemoVideo,
   perf720: () => scPerf(1280, 720, 60), perf1080: () => scPerf(1920, 1080, 300),
 };
 for (const k of Object.keys(RUNS)) SCENARIOS[k] = () => autoRun(RUNS[k]);

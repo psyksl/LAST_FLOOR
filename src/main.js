@@ -20,7 +20,7 @@ const OPTION_HELP = {
     C2: '좌클릭 한 번으로 강조된 칸을 채취해서 바로 던집니다. 들고 다니려면 E로 채취합니다.',
     B: '좌클릭으로 커서 칸을 채취하고 한 번 더 좌클릭해서 던집니다. (선택 비교)',
   },
-  camera: { K1: '플레이어를 따라가며 16×9칸을 보여 줍니다.', K3: '경기장 전체를 한 화면에 고정해서 보여 줍니다.' },
+  camera: { K1: '플레이어를 따라가며 16×9칸을 보여 줍니다.', K2: '플레이어를 따라가되 더 넓게 봅니다. 가로는 경기장 전체, 세로는 12칸입니다. (조정 1라운드에서 추가)', K3: '경기장 전체를 한 화면에 고정해서 보여 줍니다.' },
   fall: { F2: '떨어지면 최대 체력의 35%를 잃고 직전 위치로 돌아옵니다.', F1: '떨어지면 그 자리에서 런이 끝납니다. (기획 원안)' },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다. 비교 런은 이쪽을 권장합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
 };
@@ -388,7 +388,7 @@ function applyParams(pm) {
   const s = app.sel;
   if (pm.mode === 'slice' || pm.mode === 'practice') s.mode = pm.mode;
   if (['A', 'B', 'C1', 'C2'].indexOf(pm.input) >= 0) s.input = pm.input;
-  if (pm.camera === 'K1' || pm.camera === 'K3') s.camera = pm.camera;
+  if (pm.camera === 'K1' || pm.camera === 'K2' || pm.camera === 'K3') s.camera = pm.camera;
   if (pm.fall === 'F1' || pm.fall === 'F2') s.fall = pm.fall;
   if (pm.holeSlow === '1') s.holeSlow = true;
   if (pm.terrain === '1') s.terrain = true;

@@ -1,7 +1,7 @@
 // Canvas 그리기. 상태를 읽기만 한다. 연출(들어 올림, 부양, 낙하)은 여기에서만 처리하고 판정에 영향이 없다.
 import { HOLE, isFloor } from '../sim/grid.js';
 import { activeWarnings } from '../sim/step.js';
-import { worldToScreen, visibleRect, minimapViewport, minimapPoint } from './camera.js';
+import { worldToScreen, visibleRect, minimapViewport, minimapPoint, warnArrowPos } from './camera.js';
 
 const FONT = '"Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","WenQuanYi Zen Hei",sans-serif';
 const COLOR = {
@@ -311,7 +311,7 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
   // 하단: 프리셋과 조작 안내
   setFont(ctx, 16 * u, false);
   const pr = state.preset;
-  const line1 = '입력 ' + pr.input + ' · 카메라 ' + (pr.camera === 'K1' ? '추적' : '고정') + ' · 추락 ' + (pr.fall === 'F2' ? '피해 후 복귀' : '즉시 패배') +
+  const line1 = '입력 ' + pr.input + ' · 카메라 ' + (pr.camera === 'K1' ? '추적' : pr.camera === 'K2' ? '추적(넓게)' : '고정') + ' · 추락 ' + (pr.fall === 'F2' ? '피해 후 복귀' : '즉시 패배') +
     (pr.holeSlow ? ' · 구멍 감속' : '') + (pr.terrain ? ' · 지형 시나리오' : '') + (info.muted ? ' · 음소거' : '');
   const line2 = 'WASD 이동 · ' + INPUT_HELP[pr.input] + ' · 우클릭 설치 · ESC 정지 · M 음소거';
   const tw = Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width);
@@ -351,19 +351,12 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
     ctx.lineWidth = 18 * u; ctx.strokeRect(0, 0, cam.vw, cam.vh);
   }
 
-  // 화면 밖 스폰 예고: 화면 가장자리 방향 표시(HUD 패널에 가리지 않도록 가장 위에 그린다)
+  // 스폰 예고 방향 표시: 문이 화면 밖이거나 HUD 패널·안내문에 가려져 있을 때(가장 위에 그린다)
   for (const id of warn) {
     const d = state.doors[id], s = worldToScreen(cam, d.x, d.y);
-    const pad = 46 * u;
-    if (s.x >= 0 && s.x <= cam.vw && s.y >= 0 && s.y <= cam.vh) continue;
-    const ex = Math.min(cam.vw - pad, Math.max(pad, s.x));
-    let ey = Math.min(cam.vh - pad, Math.max(pad, s.y));
-    // 패널 글자를 가리지 않도록 패널 바로 아래(위쪽 패널) 또는 위(아래쪽 안내)로 비켜 그린다.
-    const gap = 30 * u;
-    for (const r of layout.blockRects.concat([helpRect])) {
-      if (ex < r.x - gap || ex > r.x + r.w + gap || ey < r.y - gap || ey > r.y + r.h + gap) continue;
-      ey = r.y < cam.vh / 2 ? r.y + r.h + gap + 6 * u : r.y - gap - 6 * u;
-    }
+    const ap = warnArrowPos(s, cam.vw, cam.vh, layout.blockRects.concat([helpRect]), u);
+    if (!ap) continue;
+    const ex = ap.x, ey = ap.y;
     const ang = Math.atan2(s.y - ey, s.x - ex);
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang);
     ctx.fillStyle = blink ? COLOR.amber : '#a8741f';

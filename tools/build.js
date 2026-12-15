@@ -44,5 +44,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const out = buildHtml();
   mkdirSync(join(ROOT, 'dist'), { recursive: true });
   writeFileSync(join(ROOT, 'dist', 'index.html'), out.html);
-  console.log('built dist/index.html  build ' + out.buildId + '  ' + out.html.length + ' bytes');
+  console.log('built dist/index.html  build ' + out.buildId + '  ' + Buffer.byteLength(out.html, 'utf8') + ' bytes');
 }
