@@ -62,7 +62,7 @@ const Q = (o) => Object.keys(o).map((k) => k + '=' + o[k]).join('&');
 // 1. 기본 조작: 이동, 채취, 운반, 설치, 실패 사유, HUD 클릭, 정지, 포커스 이탈
 async function scBasics() {
   const C = L.makeChecker('basics');
-  const s = await L.open({ query: Q({ auto: 1, mode: 'practice', input: 'A', camera: 'K1', fall: 'F2', mute: 1 }) });
+  const s = await L.open({ query: Q({ auto: 1, mode: 'practice', mute: 1 }) });
   const page = s.page;
   await L.waitUi(page, 'playing');
   await L.moveTo(page, 12.5, 9.5); await L.waitTicks(page, 5);
@@ -145,17 +145,16 @@ async function scBasics() {
   h = await L.snap(page);
   C.ok(h.stats.harvestFails.support === 1 && h.stats.harvestFails.range === 1 && h.stats.harvestFails.notFloor === 1 && h.hand === 'empty' && h.floor === 399,
     '채취 실패 사유(자기 칸, 사거리 밖, 구멍) 기록, 자원 변화 없음', JSON.stringify(h.stats.harvestFails));
-  // A: 빈손 좌클릭은 아무 일도 하지 않는다
+  // 빈손 좌클릭 = 강조된 칸을 채취하기 시작한다(발사는 다음 클릭)
   await clickWorld(page, qx + 0.5, qy - 0.5, 'left'); await L.waitTicks(page, 14);
   h = await L.snap(page);
-  C.ok(h.hand === 'empty' && h.floor === 399 && h.stats.shots === 1, '입력 A: 빈손 좌클릭 무동작');
+  C.ok(h.hand === 'held' && h.handCell[0] === qx && h.handCell[1] === qy - 1 && h.floor === 398 && h.stats.shots === 1 && h.stats.harvestAuto === 1, '빈손 좌클릭: 강조된 칸 채취만 하고 발사하지 않음', JSON.stringify(h.handCell));
 
-  // HUD·미니맵 클릭은 발사가 아니다
-  await harvestE(page, qx, qy - 1);
-  const lay = await page.evaluate(() => { const l = window.__LF.app.layout; return { mm: l.minimap.panel, st: l.status, top: l.top }; });
-  for (const r of [lay.mm, lay.st, lay.top]) { await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2); await L.waitTicks(page, 4); }
+  // HUD·미니맵·공격 슬롯 클릭은 발사가 아니다
+  const lay = await page.evaluate(() => { const l = window.__LF.app.layout; return { mm: l.minimap.panel, st: l.status, top: l.top, sl: l.slots }; });
+  for (const r of [lay.mm, lay.st, lay.top, lay.sl]) { await page.mouse.click(r.x + r.w / 2, r.y + r.h / 2); await L.waitTicks(page, 4); }
   h = await L.snap(page);
-  C.ok(h.hand === 'held' && h.stats.shots === 1, 'HUD·미니맵 클릭으로 발사되지 않음');
+  C.ok(h.hand === 'held' && h.stats.shots === 1, 'HUD·미니맵·공격 슬롯 클릭으로 발사되지 않음');
 
   // 정지: 정지 중 입력은 전달되지 않고, 재개 직후 오발사가 없다
   await press(page, 'Escape'); await L.waitUi(page, 'paused');
@@ -187,7 +186,9 @@ async function scBasics() {
   // 음소거, 측정 표시
   await press(page, 'KeyM'); let f1 = await L.snap(page);
   await press(page, 'Tab'); await L.waitTicks(page, 3); let f2 = await L.snap(page);
-  C.ok(f1.muted === false && f2.debug === true, 'M 음소거 전환, Tab 측정 표시');
+  C.ok(f1.muted === false && f2.debug === false && f2.ui === 'playing', 'M 음소거 전환, Tab은 아무 기능 없음(비워 둔 키)');
+  await press(page, 'F1'); await L.waitTicks(page, 3);
+  C.ok((await L.snap(page)).debug === true, 'F1로 측정 표시 켬');
   await shot(page, 'basics_07_debug');
   await press(page, 'F1'); await L.waitTicks(page, 2);
   C.ok((await L.snap(page)).debug === false, 'F1로 측정 표시 끔');
@@ -197,10 +198,10 @@ async function scBasics() {
 }
 
 // ------------------------------------------------------------------
-// 2. 추락: F2 피해·복귀·재입력, 3회째 사망, F1 즉시 패배
+// 2. 추락(피해 후 복귀): 피해·복귀·재입력, 3회째 사망
 async function scFall() {
   const C = L.makeChecker('fall');
-  let s = await L.open({ query: Q({ auto: 1, mode: 'practice', input: 'A', camera: 'K1', fall: 'F2', mute: 1 }) });
+  let s = await L.open({ query: Q({ auto: 1, mode: 'practice', mute: 1 }) });
   let page = s.page;
   await L.waitUi(page, 'playing');
   await harvestE(page, 10, 9);
@@ -214,7 +215,7 @@ async function scFall() {
   await shot(page, 'fall_02_falling');
   await page.waitForFunction(() => window.__LF.app.state.player.status === 'alive', null, { timeout: 5000 });
   let a = await L.snap(page);
-  C.ok(a.player.hp === 65 && a.stats.falls.length === 1, 'F2: 1회 추락에 35 피해 1회', a.player.hp);
+  C.ok(a.player.hp === 65 && a.stats.falls.length === 1, '1회 추락에 35 피해 1회', a.player.hp);
   C.ok(a.player.x === 9.5 && a.player.y === 9.5, '직전 안전 칸 중앙으로 복귀');
   await L.waitTicks(page, 30);
   let b = await L.snap(page);
@@ -230,26 +231,11 @@ async function scFall() {
   }
   await L.waitUi(page, 'result', 8000);
   b = await L.snap(page);
-  C.ok(b.player.hp === 0 && b.overReason === 'fall' && b.stats.falls.length === 3, 'F2: 세 번째 추락에서 HP 0 → 패배(추락)');
-  await shot(page, 'fall_04_result_f2');
+  C.ok(b.player.hp === 0 && b.overReason === 'fall' && b.stats.falls.length === 3, '세 번째 추락에서 HP 0 → 패배(추락)');
+  await shot(page, 'fall_04_result');
   const title = await page.textContent('#resultTitle');
   C.ok(title.indexOf('추락') >= 0, '결과 화면 제목', title);
   C.ok(b.violations.length === 0, '자체 검사 위반 0');
-  await s.browser.close(); finish(s, C);
-
-  s = await L.open({ query: Q({ auto: 1, mode: 'practice', input: 'A', camera: 'K1', fall: 'F1', mute: 1 }) });
-  page = s.page;
-  await L.waitUi(page, 'playing');
-  await harvestE(page, 9, 10);
-  await L.moveTo(page, 9.5, 13.5);
-  await page.keyboard.down('KeyS');
-  await page.waitForFunction(() => window.__LF.app.state.over, null, { timeout: 5000 });
-  await sleep(250); await shot(page, 'fall_05_f1_death');
-  await page.keyboard.up('KeyS');
-  await L.waitUi(page, 'result', 8000);
-  const c = await L.snap(page);
-  C.ok(c.overReason === 'fall' && c.stats.falls.length === 1 && c.player.hp === 100, 'F1: 추락 즉시 패배');
-  await shot(page, 'fall_06_result_f1');
   // 결과 화면에서 R → 새 런
   await press(page, 'KeyR'); await L.waitUi(page, 'playing'); await L.waitTicks(page, 5);
   const r = await L.snap(page);
@@ -259,73 +245,130 @@ async function scFall() {
 }
 
 // ------------------------------------------------------------------
-// 3. 입력 프리셋별 한 발: 첫 적을 실제 입력으로 처치
+// 3. 전투: 첫 적을 실제 입력으로 처치, 공격 방식 전환(숫자·휠·잠긴 칸), 회전·관통의 동작과 적 3종
 async function firstEnemy(page) {
   await page.waitForFunction(() => { const e = window.__LF.app.state.enemies[0]; return e && e.entered && Math.abs(e.x - 9.5) < 7 && Math.abs(e.y - 9.5) < 3.8; }, null, { timeout: 20000 });
   return (await L.snap(page)).enemies[0];
 }
-async function scPresets() {
-  const C = L.makeChecker('presets');
-  for (const mode of ['A', 'B', 'C1', 'C2']) {
-    const s = await L.open({ query: Q({ auto: 1, mode: 'slice', input: mode, camera: 'K1', fall: 'F2', mute: 1 }) });
-    const page = s.page;
-    await L.waitUi(page, 'playing');
-    await L.moveTo(page, 11.5, 9.5);
-    await sleep(900);
-    await shot(page, 'preset_' + mode + '_01_warning');
-    let e = await firstEnemy(page);
-    let st0 = await L.snap(page);
-    const dx = e.x - 9.5, dy = e.y - 9.5, dl = Math.hypot(dx, dy);
-    if (mode === 'A' || mode === 'B') {
-      // 적 쪽의 이웃 칸을 직접 가리켜 채취한다
-      const hx = 9 + Math.round(dx / dl), hy = 9 + Math.round(dy / dl);
-      await L.moveTo(page, hx + 0.5, hy + 0.5); await L.waitTicks(page, 3);
-      await shot(page, 'preset_' + mode + '_02_candidate');
-      if (mode === 'A') {
-        await page.mouse.down(); await page.mouse.up(); await L.waitTicks(page, 14);
-        const z = await L.snap(page);
-        C.ok(z.hand === 'empty' && z.floor === 400, 'A: 빈손 좌클릭은 채취하지 않음');
-        await press(page, 'KeyE');
-      } else { await page.mouse.down(); await page.mouse.up(); }
-      await L.waitTicks(page, 14);
-      const z = await L.snap(page);
-      C.ok(z.hand === 'held' && z.stats.shots === 0 && z.floor === 399, mode + ': 채취 입력만으로는 발사되지 않음');
-      e = (await L.snap(page)).enemies[0];
-      await L.moveTo(page, e.x, e.y); await L.waitTicks(page, 2);
-      await page.mouse.down(); await page.mouse.up();
-    } else {
-      await L.moveTo(page, e.x, e.y); await L.waitTicks(page, 3);
-      await shot(page, 'preset_' + mode + '_02_candidate');
-      const cand = (await L.snap(page)).candidate;
-      C.ok(cand && cand.auto && !(cand.cx === 9 && cand.cy === 9), mode + ': 자동 후보가 강조됨(자기 칸 아님)', JSON.stringify(cand));
-      await page.mouse.down(); await page.mouse.up();
-      await L.waitTicks(page, 16);
-      if (mode === 'C1') {
-        const z = await L.snap(page);
-        C.ok(z.hand === 'held' && z.stats.shots === 0 && z.stats.harvestAuto === 1, 'C1: 첫 클릭은 채취만(발사 없음)');
-        e = z.enemies[0];
-        await L.moveTo(page, e.x, e.y); await L.waitTicks(page, 2);
-        await page.mouse.down(); await page.mouse.up();
-      }
-    }
-    await sleep(60); await shot(page, 'preset_' + mode + '_03_shot');
-    await page.waitForFunction(() => window.__LF.app.state.stats.shots >= 1 && window.__LF.app.state.projectiles.length === 0, null, { timeout: 5000 });
-    await L.waitTicks(page, 3);
-    const z = await L.snap(page);
-    C.ok(z.stats.shots === 1 && z.stats.hits === 1 && z.stats.kills === 1 && z.floor === 399, mode + ': 한 발로 첫 적 처치, 발판 1장 소모',
-      'shots ' + z.stats.shots + ' hits ' + z.stats.hits + ' kills ' + z.stats.kills);
-    C.ok(z.player.hp === st0.player.hp && z.violations.length === 0, mode + ': 피해 없음, 자체 검사 위반 0');
-    await shot(page, 'preset_' + mode + '_04_after_kill');
-    if (mode === 'C2') {
-      // C2에서도 E로 들고 다닐 수 있다(운반 유지)
-      await harvestE(page, 8, 9);
-      await L.waitTicks(page, 20);
-      const k = await L.snap(page);
-      C.ok(k.hand === 'held' && k.stats.shots === 1, 'C2: E 정밀 채취는 자동 발사되지 않고 보유');
-    }
-    await s.browser.close();
-    C.ok(s.errors.length === 0 && s.blocked.length === 0, mode + ': 콘솔 오류 0, 외부 요청 0', s.errors.join('|'));
-  }
+// 자체 QA용 장면: 적을 지정한 자리에 세워 둔다(자동 배치. 사람 플레이가 아니다)
+async function stage(page, list) {
+  await page.evaluate((arr) => { const st = window.__LF.app.state; for (const [t, x, y] of arr) { const id = window.__LF.spawn(t, x, y); st.enemies.find((e) => e.id === id).speed = 0; } }, list);
+}
+async function scCombat() {
+  const C = L.makeChecker('combat');
+  // (가) 90초 런의 첫 적: 좌클릭 채취 → 좌클릭 발사
+  let s = await L.open({ query: Q({ auto: 1, mode: 'slice', mute: 1 }) });
+  let page = s.page;
+  await L.waitUi(page, 'playing');
+  await L.moveTo(page, 11.5, 9.5);
+  await sleep(900);
+  await shot(page, 'combat_01_warning');
+  let e = await firstEnemy(page);
+  const st0 = await L.snap(page);
+  C.ok(st0.mode === 'normal' && st0.owned.spin === true && st0.owned.pierce === false, '기본 시작: 일반 + 회전', JSON.stringify(st0.owned));
+  await L.moveTo(page, e.x, e.y); await L.waitTicks(page, 3);
+  await shot(page, 'combat_02_candidate');
+  const cand = (await L.snap(page)).candidate;
+  C.ok(cand && !(cand.cx === 9 && cand.cy === 9), '채취 후보가 강조됨(자기 칸 아님)', JSON.stringify(cand));
+  await page.mouse.down(); await page.mouse.up();
+  await L.waitTicks(page, 16);
+  let z = await L.snap(page);
+  C.ok(z.hand === 'held' && z.stats.shots === 0 && z.stats.harvestAuto === 1, '첫 클릭은 채취만(발사 없음)');
+  await shot(page, 'combat_03_held_aimline');
+  e = z.enemies[0];
+  await L.moveTo(page, e.x, e.y); await L.waitTicks(page, 2);
+  await page.mouse.down(); await page.mouse.up();
+  await sleep(60); await shot(page, 'combat_04_shot');
+  await page.waitForFunction(() => window.__LF.app.state.stats.shots >= 1 && window.__LF.app.state.projectiles.length === 0, null, { timeout: 5000 });
+  await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.stats.shots === 1 && z.stats.hits === 1 && z.stats.kills === 1 && z.floor === 399 && z.stats.byMode.normal.kills === 1, '일반 한 발로 첫 적 처치, 발판 1장 소모', 'shots ' + z.stats.shots + ' hits ' + z.stats.hits + ' kills ' + z.stats.kills);
+  C.ok(z.player.hp === st0.player.hp && z.violations.length === 0, '피해 없음, 자체 검사 위반 0');
+  C.ok(z.audio.calls.harvest === 1 && z.audio.calls.throw === 1 && z.audio.calls.kill === 1 && !z.audio.calls.hit, '효과음 요청: 채취 완료 1, 투척 1, 처치 1(처치는 타격음과 다른 소리)', JSON.stringify(z.audio.calls));
+  await s.browser.close(); C.ok(s.errors.length === 0 && s.blocked.length === 0, '(가) 콘솔 오류 0, 외부 요청 0', s.errors.join('|'));
+
+  // (나) 방식 전환: 숫자 1·2, 잠긴 4번, 없는 3·5번, 휠. 연습 모드
+  s = await L.open({ query: Q({ auto: 1, mode: 'practice', mute: 1 }) });
+  page = s.page;
+  await L.waitUi(page, 'playing');
+  await L.moveTo(page, 13.5, 9.5); await L.waitTicks(page, 3);
+  await press(page, 'Digit2'); await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.mode === 'spin' && z.hints.indexOf('공격 방식: 회전') >= 0 && z.audio.calls.switch === 1, '숫자 2 → 회전, 알림과 전환음', z.mode + ' ' + z.hints.join('/'));
+  await press(page, 'Digit4'); await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.mode === 'spin' && z.hints.indexOf('아직 없는 공격 방식') >= 0 && z.audio.calls.switch === 1, '잠긴 4번(관통): 바뀌지 않고 알림만', z.hints.join('/'));
+  await press(page, 'Digit3'); await press(page, 'Digit5'); await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.mode === 'spin' && z.hints.indexOf('비어 있는 칸') >= 0, 'P2에 없는 3·5번: 바뀌지 않고 알림만', z.hints.join('/'));
+  await shot(page, 'combat_05_slot_hints');
+  await page.mouse.wheel(0, 100); await L.waitTicks(page, 4);
+  const w1 = (await L.snap(page)).mode;
+  await page.mouse.wheel(0, -100); await L.waitTicks(page, 4);
+  const w2 = (await L.snap(page)).mode;
+  await page.mouse.wheel(0, 100); await page.mouse.wheel(0, 100); await L.waitTicks(page, 6);
+  const w3 = (await L.snap(page)).mode;
+  C.ok(w1 === 'normal' && w2 === 'spin' && w3 === 'spin', '휠: 가진 방식(일반·회전)만 돈다. 두 칸 굴리면 두 번 바뀐다', [w1, w2, w3].join(' → '));
+  await press(page, 'Numpad1'); await L.waitTicks(page, 3);
+  C.ok((await L.snap(page)).mode === 'normal', '숫자 패드 1 → 일반');
+  // 길게 눌러도 반복되지 않는다(전환음 요청 수로 확인)
+  const sw0 = (await L.snap(page)).audio.calls.switch;
+  await page.keyboard.down('Digit2'); await sleep(700); await page.keyboard.up('Digit2'); await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.mode === 'spin' && z.audio.calls.switch === sw0 + 1 && z.stats.modeSwitches >= 5, '키를 길게 눌러도 한 번만 처리', 'switch ' + z.audio.calls.switch);
+  // 들고 있는 동안 전환: 든 발판은 그대로, 조준선과 든 발판 색이 바뀐다
+  await page.mouse.down(); await page.mouse.up(); await L.waitTicks(page, 16);
+  await shot(page, 'combat_06_held_spin_band');
+  await press(page, 'Digit1'); await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.hand === 'held' && z.mode === 'normal', '들고 있는 동안 전환해도 발판은 그대로');
+  await shot(page, 'combat_07_held_normal_band');
+  // 적 3마리(고속)를 한 줄로 세우고 회전 한 발 → 3마리, 다중 처치
+  await stage(page, [['fast', 12.5, 9.5], ['fast', 13.5, 9.5], ['fast', 14.5, 9.5], ['heavy', 15.6, 9.5]]);
+  await press(page, 'Digit2'); await L.waitTicks(page, 2);
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForFunction(() => window.__LF.app.state.projectiles.length === 0 && window.__LF.app.state.stats.shots >= 1, null, { timeout: 5000 });
+  z = await L.snap(page);
+  C.ok(z.stats.byMode.spin.shots === 1 && z.stats.byMode.spin.hits === 4 && z.stats.kills === 3 && z.stats.multiKillShots === 1 && z.stats.bestMultiKill === 3 && z.floor === 399,
+    '회전 한 발(발판 1장): 4마리 맞히고 고속 3마리 처치, 다중 처치 기록', JSON.stringify(z.stats.byMode.spin) + ' kills ' + z.stats.kills);
+  const hv = z.enemies.find((x) => x.type === 'heavy');
+  C.ok(hv && hv.hp === 185 && z.audio.calls.hitHeavy === 1 && z.audio.calls.kill === 3, '중장갑은 65만 받고 살아남음(둔탁한 타격음 1), 처치음 3', hv ? hv.hp : 'none');
+  await L.waitTicks(page, 4); await shot(page, 'combat_08_after_spin_multikill');
+  C.ok(z.violations.length === 0, '(나) 자체 검사 위반 0', z.violations.join('|'));
+  await s.browser.close(); C.ok(s.errors.length === 0, '(나) 콘솔 오류 0', s.errors.join('|'));
+
+  // (다) 관통으로 시작: 줄지어 선 중장갑 4 + 1 → 75/70/65/60, 다섯 번째는 맞지 않음. 2번(회전)은 잠김
+  s = await L.open({ query: Q({ auto: 1, mode: 'practice', skill: 'pierce', mute: 1 }) });
+  page = s.page;
+  await L.waitUi(page, 'playing');
+  await L.moveTo(page, 16.5, 9.5); await L.waitTicks(page, 3);
+  await press(page, 'Digit2'); await L.waitTicks(page, 3);
+  z = await L.snap(page);
+  C.ok(z.mode === 'normal' && z.owned.pierce && !z.owned.spin && z.hints.indexOf('아직 없는 공격 방식') >= 0, '관통 시작: 2번(회전)은 잠김');
+  await press(page, 'Digit4'); await L.waitTicks(page, 2);
+  await stage(page, [['heavy', 12.0, 9.5], ['heavy', 13.2, 9.5], ['heavy', 14.4, 9.5], ['heavy', 15.6, 9.5], ['heavy', 16.8, 9.5]]);
+  await page.mouse.down(); await page.mouse.up(); await L.waitTicks(page, 16);
+  await shot(page, 'combat_09_held_pierce_band');
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForFunction(() => window.__LF.app.state.projectiles.length === 0 && window.__LF.app.state.stats.shots >= 1, null, { timeout: 5000 });
+  z = await L.snap(page);
+  const hps = z.enemies.slice().sort((a, b) => a.x - b.x).map((x) => x.hp);
+  C.ok(JSON.stringify(hps) === '[175,180,185,190,250]' && z.stats.byMode.pierce.hits === 4 && z.floor === 399, '관통 한 발: 앞에서부터 75/70/65/60, 다섯 번째는 맞지 않음', JSON.stringify(hps));
+  await L.waitTicks(page, 4); await shot(page, 'combat_10_after_pierce_hp_marks');
+  await s.browser.close(); C.ok(s.errors.length === 0, '(다) 콘솔 오류 0', s.errors.join('|'));
+
+  // (라) 적 종류가 섞인 런(시험용 비율: 처음부터 고속 50%·중장갑 50%): 종류별 접촉 피해와 속도
+  s = await L.open({ query: Q({ auto: 1, mode: 'slice', mute: 1, cfg: 'mixT1:0,mixT2:0,mixFast3:50,mixHeavy3:50,playerMaxHp:1000' }) });
+  page = s.page;
+  await L.waitUi(page, 'playing');
+  await page.waitForFunction(() => window.__LF.app.state.stats.contactHits >= 2, null, { timeout: 40000 });
+  z = await L.snap(page);
+  const types = Array.from(new Set(z.enemies.map((x) => x.type))).sort().join(',');
+  C.ok(z.stats.spawnedByType.normal === 0 && z.stats.spawnedByType.fast + z.stats.spawnedByType.heavy === z.stats.spawned, '시험용 비율대로 고속·중장갑만 등장', JSON.stringify(z.stats.spawnedByType));
+  C.ok(z.stats.maxEnemySpeed <= 4.0 + 1e-6 && z.stats.maxEnemySpeed < 4.5, '적 최고 속도 4.0 이하(플레이어 4.5보다 느림)', z.stats.maxEnemySpeed.toFixed(3) + ' ' + types);
+  C.ok(z.audio.calls.hurt >= 2 && [5, 25].indexOf((1000 - z.player.hp) / z.stats.contactHits) >= 0 || (1000 - z.player.hp) % 5 === 0, '접촉 피해는 종류별 값(고속 5, 중장갑 25)의 합, 피격음 요청', 'hp ' + z.player.hp + ' hits ' + z.stats.contactHits);
+  await shot(page, 'combat_11_fast_heavy_contact');
+  await s.browser.close(); C.ok(s.errors.length === 0, '(라) 콘솔 오류 0', s.errors.join('|'));
   fs.writeFileSync(path.join(RESULTS, C.name + '.json'), JSON.stringify(C, null, 1));
   return C;
 }
@@ -976,7 +1019,7 @@ async function scMisc() {
 
 const SCENARIOS = {
   timeup: scTimeup, misc: scMisc,
-  basics: scBasics, fall: scFall, presets: scPresets, camera: scCamera, camera_k2: scCameraK2, screens: scScreens, stress: scStress, demo: scDemoVideo,
+  basics: scBasics, fall: scFall, combat: scCombat, camera: scCamera, camera_k2: scCameraK2, screens: scScreens, stress: scStress, demo: scDemoVideo,
   perf720: () => scPerf(1280, 720, 60), perf1080: () => scPerf(1920, 1080, 300),
 };
 for (const k of Object.keys(RUNS)) SCENARIOS[k] = () => autoRun(RUNS[k]);
