@@ -309,6 +309,18 @@ async function scCombat() {
   await page.mouse.wheel(0, 100); await page.mouse.wheel(0, 100); await L.waitTicks(page, 6);
   const w3 = (await L.snap(page)).mode;
   C.ok(w1 === 'normal' && w2 === 'spin' && w3 === 'spin', '휠: 가진 방식(일반·회전)만 돈다. 두 칸 굴리면 두 번 바뀐다', [w1, w2, w3].join(' → '));
+  // 트랙패드처럼 작은 휠 값이 잇달아 올 때: 한 번 쓸면 한 번만 바뀐다(실제 기기가 아니라 같은 모양의 이벤트로 확인)
+  const wheelBurst = (n, dy) => page.evaluate(([cnt, v]) => { const cv = document.getElementById('cv'); for (let i = 0; i < cnt; i++) cv.dispatchEvent(new WheelEvent('wheel', { deltaY: v, deltaMode: 0, bubbles: true, cancelable: true })); }, [n, dy]);
+  const wh0 = (await L.snap(page)).stats.modeSwitches;
+  await wheelBurst(40, 4); await L.waitTicks(page, 6);
+  const wh1 = (await L.snap(page)).stats.modeSwitches;
+  await sleep(400);
+  await wheelBurst(5, 4); await L.waitTicks(page, 6);
+  const wh2 = (await L.snap(page)).stats.modeSwitches;
+  await sleep(400);
+  await page.evaluate(() => document.getElementById('cv').dispatchEvent(new WheelEvent('wheel', { deltaY: 3, deltaMode: 1, bubbles: true, cancelable: true }))); await L.waitTicks(page, 6);
+  const wh3 = (await L.snap(page)).stats.modeSwitches;
+  C.ok(wh1 - wh0 === 1 && wh2 === wh1 && wh3 - wh2 === 1, '작은 휠 값 40개(합 160) = 전환 1번, 작은 값 5개(합 20) = 전환 없음, 줄 단위 3줄 = 전환 1번', [wh0, wh1, wh2, wh3].join(' → '));
   await press(page, 'Numpad1'); await L.waitTicks(page, 3);
   C.ok((await L.snap(page)).mode === 'normal', '숫자 패드 1 → 일반');
   // 길게 눌러도 반복되지 않는다(전환음 요청 수로 확인)

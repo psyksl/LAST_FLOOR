@@ -1896,6 +1896,7 @@ const MOVE = { moveUp: [0, -1], moveDown: [0, 1], moveLeft: [-1, 0], moveRight: 
 
 function createInput(target, handlers) {
   const I = { down: {}, e: 0, l: 0, r: 0, slot: 0, wheel: 0, mx: 0, my: 0, hasMouse: false, travel: 0, enabled: false };
+  const W = { acc: 0, last: -1e9, ignoreUntil: -1e9 };      // 휠 누적(작은 값용)
   window.addEventListener('keydown', (ev) => {
     const fn = FN_OF[ev.code];
     // Tab은 비워 둔 키다. 플레이 중에는 포커스가 캔버스 밖으로 나가지 않게만 한다.
@@ -1926,7 +1927,19 @@ function createInput(target, handlers) {
   target.addEventListener('wheel', (ev) => {
     ev.preventDefault();
     if (!I.enabled || ev.deltaY === 0) return;
-    const fn = FN_OF[ev.deltaY > 0 ? 'WheelDown' : 'WheelUp'];
+    // 마우스 휠 한 칸(큰 값)은 그대로 한 칸이다. 트랙패드나 고해상도 휠처럼 작은 값이 잇달아 오면 모아서 한 칸으로 치고,
+    // 한 칸을 넘긴 뒤 0.18초 동안의 나머지 작은 값은 버린다(한 번 쓸었는데 여러 번 바뀌지 않게).
+    const d = ev.deltaY * (ev.deltaMode === 1 ? 40 : (ev.deltaMode === 2 ? 400 : 1)), now = performance.now();
+    let steps = 0;
+    if (Math.abs(d) >= 50) { steps = 1; W.acc = 0; }
+    else if (now >= W.ignoreUntil) {
+      if (now - W.last > 200 || Math.sign(d) !== Math.sign(W.acc)) W.acc = 0;
+      W.acc += d;
+      if (Math.abs(W.acc) >= 30) { steps = 1; W.acc = 0; W.ignoreUntil = now + 180; }
+    }
+    W.last = now;
+    if (!steps) return;
+    const fn = FN_OF[d > 0 ? 'WheelDown' : 'WheelUp'];
     I.wheel = Math.max(-3, Math.min(3, I.wheel + (fn === 'modeNext' ? 1 : -1)));   // 한 틱에 한 칸씩 처리한다
   }, { passive: false });
   target.addEventListener('contextmenu', (ev) => ev.preventDefault());
