@@ -185,7 +185,8 @@ function tryPlace(state) {
   const tile = state.tiles[h.tileId];
   if (tile.lastTick === state.tick) return;
   const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
-  const reason = placeBlockReason(state, cx, cy);
+  const pv = state.placePreview;
+  const reason = placeBlockReason(state, cx, cy, shownTol(state, pv && pv.ok ? pv : null, cx, cy));
   if (reason !== '') {
     bump(state.stats.placeFails, reason);
     emit(state, 'placeFail', { cx, cy, reason });
@@ -225,6 +226,15 @@ function fire(state) {
   emit(state, 'fire', { dx, dy });
 }
 
+// 표시된 후보·설치 미리보기는 직전 틱 끝의 위치로 계산한 것이고, 입력은 이번 틱의 이동 뒤에 처리한다.
+// 화면에 표시됐던 바로 그 칸에 한해 이번 틱의 실제 이동분(최대 한 틱 거리)만큼 사거리를 너그럽게 본다.
+// 표시된 적 없는 칸에는 적용하지 않는다(사거리 2.0칸 규칙 유지). 결함 D-01, 해석 I-06.
+function shownTol(state, shown, cx, cy) {
+  if (!shown || shown.cx !== cx || shown.cy !== cy) return 0;
+  const p = state.player;
+  return Math.min(Math.hypot(p.x - p.px, p.y - p.py), state.cfg.playerSpeed / state.cfg.tickHz) + EPS;
+}
+
 function emptyHandClick(state, buffered) {
   const h = state.hand, cfg = state.cfg, mode = state.preset.input;
   if (mode === 'A') {
@@ -233,7 +243,7 @@ function emptyHandClick(state, buffered) {
   }
   if (mode === 'B') {
     const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
-    const reason = harvestBlockReason(state, cx, cy, 0);
+    const reason = harvestBlockReason(state, cx, cy, shownTol(state, state.candidate, cx, cy));
     if (reason !== '') {
       bump(state.stats.harvestFails, reason);
       emit(state, 'harvestFail', { cx, cy, reason });
@@ -248,7 +258,7 @@ function emptyHandClick(state, buffered) {
     if (!buffered) { bump(state.stats.harvestFails, 'noTarget'); emit(state, 'harvestFail', { reason: 'noTarget' }); }
     return;
   }
-  const reason = harvestBlockReason(state, cand.cx, cand.cy, 0);
+  const reason = harvestBlockReason(state, cand.cx, cand.cy, shownTol(state, cand, cand.cx, cand.cy));
   if (reason !== '') {
     if (!buffered) { bump(state.stats.harvestFails, reason); emit(state, 'harvestFail', { cx: cand.cx, cy: cand.cy, reason }); }
     return;
@@ -269,7 +279,7 @@ function tryHarvestManual(state) {
   if (h.state === 'held') { emit(state, 'hint', { reason: 'alreadyHeld' }); return; }
   if (h.state !== 'empty') return;
   const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
-  const reason = harvestBlockReason(state, cx, cy, 0);
+  const reason = harvestBlockReason(state, cx, cy, shownTol(state, state.candidate, cx, cy));
   if (reason !== '') {
     bump(state.stats.harvestFails, reason);
     emit(state, 'harvestFail', { cx, cy, reason });

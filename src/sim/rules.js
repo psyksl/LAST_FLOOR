@@ -63,13 +63,13 @@ export function smartCandidate(state, cursorX, cursorY) {
 }
 
 // 설치 가능 여부. 실패 사유 또는 ''.
-export function placeBlockReason(state, cx, cy) {
+export function placeBlockReason(state, cx, cy, extraRange) {
   const g = state.grid, p = state.player;
   if (!inBounds(g, cx, cy)) return 'bounds';
   const i = cy * g.w + cx;
   if (g.inactive[i]) return 'bounds';
   if (g.tile[i] !== HOLE) return 'notHole';
-  if (distToCellCenter(p.x, p.y, cx, cy) > state.cfg.harvestRange + 1e-9) return 'range';
+  if (distToCellCenter(p.x, p.y, cx, cy) > state.cfg.harvestRange + (extraRange || 0) + 1e-9) return 'range';
   if (!(isFloor(g, cx + 1, cy) || isFloor(g, cx - 1, cy) || isFloor(g, cx, cy + 1) || isFloor(g, cx, cy - 1))) return 'noAdjacent';
   return '';
 }

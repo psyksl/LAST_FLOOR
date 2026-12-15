@@ -297,3 +297,69 @@ test('고정(문턱)·비활성 칸은 채취할 수 없고 후보도 아니다'
   const c = smartCandidate(s, 18.5, 10.5);
   assert.ok(!(c.cx === 12 && c.cy === 10));
 });
+
+// ---- 회귀: 화면에 표시된 후보·미리보기는 누른 틱의 이동 때문에 거절되지 않는다 (p1-b1 결함 D-01) ----
+// 표시는 직전 틱 끝의 위치로 계산하고 입력은 이번 틱의 이동 뒤에 처리한다.
+// 멀어지는 중이면 사거리 끝의 후보가 한 틱 이동분(0.075칸)만큼 벗어나 "사거리 밖"으로 거절되던 문제.
+const distTo = (s, cx, cy) => Math.hypot(cx + 0.5 - s.player.x, cy + 0.5 - s.player.y);
+// (12,10)에서 최고 속도로 멀어지다가, 다음 틱이면 사거리 2.0칸을 벗어나는 순간에 멈춘다.
+function fleeToEdge(s, cursor) {
+  place(s, 11.2, 10.5);
+  for (let i = 0; i < 40 && distTo(s, 12, 10) <= 2.0 - 0.074; i++) run(s, 1, Object.assign({ mx: -1 }, cursor));
+  assert.ok(distTo(s, 12, 10) <= 2.0 && distTo(s, 12, 10) > 2.0 - 0.074, '사거리 끝 한 틱 전');
+  assert.ok(Math.abs(s.player.vx) > 4.49, '최고 속도');
+}
+
+test('D-01 C1: 강조된 자동 후보는 멀어지며 눌러도 채취가 시작된다', () => {
+  const s = mk({ input: 'C1' }); fleeToEdge(s, { cx: 15.5, cy: 10.5 });
+  assert.deepEqual(s.candidate, { cx: 12, cy: 10, auto: true });
+  const ev = run(s, 1, { mx: -1, cx: 15.5, cy: 10.5, lmb: true }); // 달아나며 클릭
+  assert.ok(distTo(s, 12, 10) > 2.0, '이 틱의 이동으로 2.0칸을 넘었다');
+  assert.equal(ev.filter((e) => e.type === 'harvestFail').length, 0);
+  assert.equal(s.hand.state, 'harvesting'); assert.equal(s.hand.cx, 12); assert.equal(s.hand.cy, 10);
+  run(s, HT, { cx: 15.5, cy: 10.5 });
+  assert.equal(s.hand.state, 'held');
+});
+
+test('D-01 C2: 강조된 자동 후보는 멀어지며 눌러도 채취 후 발사된다', () => {
+  const s = mk({ input: 'C2' }); fleeToEdge(s, { cx: 15.5, cy: 10.5 });
+  const ev = run(s, 1, { mx: -1, cx: 15.5, cy: 10.5, lmb: true }).concat(run(s, HT + 2, { cx: 15.5, cy: 10.5 }));
+  assert.equal(ev.filter((e) => e.type === 'harvestFail').length, 0);
+  assert.equal(s.stats.shots, 1);
+});
+
+test('D-01 A: 강조된 커서 칸은 멀어지며 E를 눌러도 채취가 시작된다', () => {
+  const s = mk({ input: 'A' }); fleeToEdge(s, { cx: 12.5, cy: 10.5 });
+  assert.deepEqual(s.candidate, { cx: 12, cy: 10, auto: false });
+  const ev = run(s, 1, { mx: -1, cx: 12.5, cy: 10.5, e: true });
+  assert.ok(distTo(s, 12, 10) > 2.0);
+  assert.equal(ev.filter((e) => e.type === 'harvestFail').length, 0);
+  assert.equal(s.hand.state, 'harvesting');
+});
+
+test('D-01 설치: 가능으로 표시된 미리보기 칸은 멀어지며 우클릭해도 설치된다', () => {
+  const s = mk(); place(s, 11.2, 10.5);
+  harvestAt(s, 12, 10);
+  fleeToEdge(s, { cx: 12.5, cy: 10.5 });
+  assert.equal(s.placePreview.ok, true);
+  const ev = run(s, 1, { mx: -1, cx: 12.5, cy: 10.5, rmb: true });
+  assert.ok(distTo(s, 12, 10) > 2.0);
+  assert.equal(ev.filter((e) => e.type === 'placeFail').length, 0);
+  assert.equal(s.hand.state, 'empty'); assert.ok(isFloor(s.grid, 12, 10));
+});
+
+test('D-01 표시되지 않았던 칸에는 허용 오차가 없다: 사거리 2.0칸 규칙 유지', () => {
+  const s = mk({ input: 'A' }); place(s, 10.42, 10.5);        // (12,10)까지 2.08칸: 후보로 표시된 적 없음
+  run(s, 1, { cx: 12.5, cy: 10.5 });
+  assert.equal(s.candidate, null);
+  const ev = run(s, 1, { cx: 12.5, cy: 10.5, e: true });
+  assert.ok(ev.some((e) => e.type === 'harvestFail' && e.reason === 'range'));
+  assert.equal(s.hand.state, 'empty');
+  // 표시가 갱신되어 후보가 아니게 된 뒤에는 거절한다
+  const s2 = mk({ input: 'A' }); fleeToEdge(s2, { cx: 12.5, cy: 10.5 });
+  run(s2, 1, { mx: -1, cx: 12.5, cy: 10.5 });
+  assert.equal(s2.candidate, null);
+  const ev2 = run(s2, 1, { mx: -1, cx: 12.5, cy: 10.5, e: true });
+  assert.ok(ev2.some((e) => e.type === 'harvestFail' && e.reason === 'range'));
+  assert.equal(s2.hand.state, 'empty');
+});
