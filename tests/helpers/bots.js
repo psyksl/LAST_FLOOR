@@ -76,7 +76,8 @@ export function evadeBot(state) {
 
 // 이동 사격 봇: 계속 움직이며(구멍·벽·적을 피해), 이미 겨눈 적은 다시 쏘지 않는다.
 // 90초 런을 끝까지 돌려 보는 용도의 자동 입력이다. 사람 플레이가 아니다.
-// style: 'normal' 일반 공격만 | 'skill' 가진 방식(회전 또는 관통)만 | 'smart' 조준선 위에 적이 둘 이상이면 가진 방식, 아니면 일반
+// style: 'normal' 일반 공격만 | 'skill' 가진 방식(회전 또는 관통)만 | 'smart' 회전은 표적 둘레에 적이 뭉쳐 있을 때, 관통은 적이 줄지어 있거나 고속 적을 겨눌 때 쓰고 아니면 일반.
+// 방식 전환 키는 던지기 직전에만 누른다.
 export function makeKiteBot(style) {
   const sty = style || 'normal';
   const claims = new Map();           // 적 id → 그 적을 향한 발판이 도착할 때까지의 시각
@@ -135,12 +136,14 @@ export function makeKiteBot(style) {
       const sp = modeSpec(cfg, skill), ux = (target.x - p.x) / td, uy = (target.y - p.y) / td;
       let n = 0;
       for (const e of state.enemies) {
+        if (skill === 'spin') { if (Math.hypot(e.x - target.x, e.y - target.y) < 1.6) n++; continue; }       // 회전: 표적 둘레 1.6칸 안에 뭉친 적
         const ox = e.x - p.x, oy = e.y - p.y, along = ox * ux + oy * uy;
-        if (along > 0 && along < sp.range && Math.abs(ox * uy - oy * ux) < sp.radius + e.r) n++;
+        if (along > 0 && along < sp.range && Math.abs(ox * uy - oy * ux) < sp.radius + e.r + 0.4) n++;      // 관통: 조준선 가까이에 줄지은 적
       }
-      if (n >= 2) want = skill;
+      if (td <= sp.range - 0.5 && (n >= 2 || (skill === 'pierce' && target.type === 'fast'))) want = skill;
     }
-    if (want !== state.mode) out.slot = SLOT_MODES.indexOf(want);
+    const ready = h.state === 'held' && state.time >= state.fireReadyAt;
+    if (want !== state.mode && (sty !== 'smart' || ready)) out.slot = SLOT_MODES.indexOf(want);
     const spec = modeSpec(cfg, state.mode);
     const lead = td / spec.speed, dt = 1 / cfg.tickHz;
     const ax = target.x + (target.x - target.px) / dt * lead, ay = target.y + (target.y - target.py) / dt * lead;

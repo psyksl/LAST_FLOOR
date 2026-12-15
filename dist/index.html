@@ -1141,7 +1141,9 @@ function buildSummary(state, buildId) {
     '발사 ' + s.shots + ' (분당 ' + perMin(s.shots) + ') / 한 마리 이상 맞힌 발사 ' + shotsHit + ' / 빗나감 ' + s.misses +
       ' / 명중률 ' + (shotsHit + s.misses > 0 ? Math.round(100 * shotsHit / (shotsHit + s.misses)) + '%' : '-') + ' / 맞힌 횟수 합계 ' + s.hits,
     '발판 한 장당 처치 ' + (s.shots > 0 ? (s.kills / s.shots).toFixed(2) : 'N/A') + ' / 한 발로 2마리 이상 처치 ' + s.multiKillShots + '회 (최대 ' + s.bestMultiKill + '마리) / 방식 전환 ' + s.modeSwitches + '회',
-    '방식별: ' + modeLine('normal') + ' | ' + modeLine('spin') + ' | ' + modeLine('pierce'),
+    '방식별: ' + modeLine('normal'),
+    '        ' + modeLine('spin'),
+    '        ' + modeLine('pierce'),
     '채취 ' + (s.harvestManual + s.harvestAuto) + ' (정밀 ' + s.harvestManual + ', 자동 ' + s.harvestAuto + ')' +
       ' / 실패 ' + fmtCounts(s.harvestFails) + ' / 취소 ' + fmtCounts(s.harvestCancels),
     '설치 ' + s.places + ' / 설치 실패 ' + fmtCounts(s.placeFails) + ' / 되돌린 채취 ' + s.undoneHarvests,
@@ -1263,7 +1265,7 @@ function hudLayout(vw, vh, cfg) {
   minimap.x = minimap.panel.x + pad; minimap.y = minimap.panel.y + pad;
   const status = { x: Math.round(20 * u), y: Math.round(20 * u), w: Math.round(380 * u), h: Math.round(128 * u) };
   const top = { x: Math.round(vw / 2 - 170 * u), y: Math.round(16 * u), w: Math.round(340 * u), h: Math.round(64 * u) };
-  const slotW = Math.round(66 * u), slotGap = Math.round(6 * u), slotsW = slotW * 5 + slotGap * 4;
+  const slotW = Math.round(84 * u), slotGap = Math.round(8 * u), slotsW = slotW * 5 + slotGap * 4;
   const free0 = top.x + top.w, free1 = minimap.panel.x;
   const slots = { x: Math.round((free0 + free1) / 2 - slotsW / 2), y: top.y, w: slotsW, h: top.h, slotW, slotGap };
   return { u, minimap, status, top, slots, blockRects: [minimap.panel, status, top, slots] };
@@ -1650,8 +1652,8 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
     const owned = m && state.owned[m], sel = m === state.mode;
     panel(ctx, r, u);
     if (sel) { ctx.fillStyle = 'rgba(' + MODE_RGB[m] + ',0.22)'; ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeStyle = MODE_COLOR[m]; ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeRect(r.x + 1.5 * u, r.y + 1.5 * u, r.w - 3 * u, r.h - 3 * u); }
-    setFont(ctx, 14 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
-    ctx.fillText(String(n), r.x + 7 * u, r.y + 18 * u);
+    setFont(ctx, 15 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
+    ctx.fillText(String(n), r.x + 7 * u, r.y + 19 * u);
     const icx = r.x + r.w / 2, icy = r.y + 27 * u;
     if (!m) {                       // 빗금
       ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4 * u, r.y + 24 * u, r.w - 8 * u, r.h - 28 * u); ctx.clip();
@@ -1662,15 +1664,15 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
     }
     ctx.save(); ctx.translate(icx, icy); ctx.globalAlpha = owned ? 1 : 0.35;
     if (m === 'pierce') ctx.rotate(-0.5);
-    modeShape(ctx, m, (m === 'normal' ? 20 : (m === 'spin' ? 13 : 11)) * u, MODE_RGB[m], Math.max(1, 1.5 * u));
+    modeShape(ctx, m, (m === 'normal' ? 22 : (m === 'spin' ? 15 : 13)) * u, MODE_RGB[m], Math.max(1, 1.5 * u));
     ctx.restore();
     if (!owned) {                   // 자물쇠
       const lx = r.x + r.w - 17 * u, ly = r.y + 14 * u;
       ctx.strokeStyle = '#c8d3df'; ctx.lineWidth = Math.max(1, 2 * u); ctx.beginPath(); ctx.arc(lx, ly - 3 * u, 4 * u, Math.PI, 0); ctx.stroke();
       ctx.fillStyle = '#c8d3df'; ctx.fillRect(lx - 6 * u, ly - 3 * u, 12 * u, 9 * u);
     }
-    setFont(ctx, 14 * u, sel); ctx.textAlign = 'center'; ctx.fillStyle = sel ? '#ffffff' : (owned ? COLOR.text : '#6c7a8b');
-    ctx.fillText(MODE_NAME[m], icx, r.y + r.h - 8 * u);
+    setFont(ctx, 16 * u, sel); ctx.textAlign = 'center'; ctx.fillStyle = sel ? '#ffffff' : (owned ? COLOR.text : '#6c7a8b');
+    ctx.fillText(MODE_NAME[m], icx, r.y + r.h - 7 * u);
   }
   ctx.textAlign = 'left';
 
@@ -1729,12 +1731,16 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
 
   // 불가 사유 등 짧은 안내(플레이어 위쪽)
   const ps = worldToScreen(cam, p.x, p.y);
+  // 플레이어가 화면 맨 위에 있으면 안내가 위쪽 HUD 패널에 겹치므로 플레이어 아래에 둔다
+  let bandBottom = 0;
+  for (const q of layout.blockRects) bandBottom = Math.max(bandBottom, q.y + q.h);
+  const below = ps.y - (118 + 30 * Math.max(0, fx.hints.length - 1)) * u < bandBottom;
   let k = 0;
   for (const hnt of fx.hints) {
     const t = hnt.age / hnt.life;
     ctx.globalAlpha = Math.max(0, 1 - t * t);
     setFont(ctx, 19 * u, true); ctx.textAlign = 'center';
-    const y = ps.y - (98 + 30 * k) * u - 12 * u * t;
+    const y = below ? ps.y + (112 + 30 * k) * u + 12 * u * t : ps.y - (98 + 30 * k) * u - 12 * u * t;
     const w = ctx.measureText(hnt.text).width + 18 * u;
     ctx.fillStyle = 'rgba(5,8,12,0.80)'; ctx.fillRect(ps.x - w / 2, y - 20 * u, w, 28 * u);
     ctx.fillStyle = hnt.warn ? '#ffd0d0' : '#ffffff'; ctx.fillText(hnt.text, ps.x, y);

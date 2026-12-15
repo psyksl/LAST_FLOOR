@@ -371,8 +371,8 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
     const owned = m && state.owned[m], sel = m === state.mode;
     panel(ctx, r, u);
     if (sel) { ctx.fillStyle = 'rgba(' + MODE_RGB[m] + ',0.22)'; ctx.fillRect(r.x, r.y, r.w, r.h); ctx.strokeStyle = MODE_COLOR[m]; ctx.lineWidth = Math.max(2, 3 * u); ctx.strokeRect(r.x + 1.5 * u, r.y + 1.5 * u, r.w - 3 * u, r.h - 3 * u); }
-    setFont(ctx, 14 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
-    ctx.fillText(String(n), r.x + 7 * u, r.y + 18 * u);
+    setFont(ctx, 15 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
+    ctx.fillText(String(n), r.x + 7 * u, r.y + 19 * u);
     const icx = r.x + r.w / 2, icy = r.y + 27 * u;
     if (!m) {                       // 빗금
       ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4 * u, r.y + 24 * u, r.w - 8 * u, r.h - 28 * u); ctx.clip();
@@ -383,15 +383,15 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
     }
     ctx.save(); ctx.translate(icx, icy); ctx.globalAlpha = owned ? 1 : 0.35;
     if (m === 'pierce') ctx.rotate(-0.5);
-    modeShape(ctx, m, (m === 'normal' ? 20 : (m === 'spin' ? 13 : 11)) * u, MODE_RGB[m], Math.max(1, 1.5 * u));
+    modeShape(ctx, m, (m === 'normal' ? 22 : (m === 'spin' ? 15 : 13)) * u, MODE_RGB[m], Math.max(1, 1.5 * u));
     ctx.restore();
     if (!owned) {                   // 자물쇠
       const lx = r.x + r.w - 17 * u, ly = r.y + 14 * u;
       ctx.strokeStyle = '#c8d3df'; ctx.lineWidth = Math.max(1, 2 * u); ctx.beginPath(); ctx.arc(lx, ly - 3 * u, 4 * u, Math.PI, 0); ctx.stroke();
       ctx.fillStyle = '#c8d3df'; ctx.fillRect(lx - 6 * u, ly - 3 * u, 12 * u, 9 * u);
     }
-    setFont(ctx, 14 * u, sel); ctx.textAlign = 'center'; ctx.fillStyle = sel ? '#ffffff' : (owned ? COLOR.text : '#6c7a8b');
-    ctx.fillText(MODE_NAME[m], icx, r.y + r.h - 8 * u);
+    setFont(ctx, 16 * u, sel); ctx.textAlign = 'center'; ctx.fillStyle = sel ? '#ffffff' : (owned ? COLOR.text : '#6c7a8b');
+    ctx.fillText(MODE_NAME[m], icx, r.y + r.h - 7 * u);
   }
   ctx.textAlign = 'left';
 
@@ -450,12 +450,16 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
 
   // 불가 사유 등 짧은 안내(플레이어 위쪽)
   const ps = worldToScreen(cam, p.x, p.y);
+  // 플레이어가 화면 맨 위에 있으면 안내가 위쪽 HUD 패널에 겹치므로 플레이어 아래에 둔다
+  let bandBottom = 0;
+  for (const q of layout.blockRects) bandBottom = Math.max(bandBottom, q.y + q.h);
+  const below = ps.y - (118 + 30 * Math.max(0, fx.hints.length - 1)) * u < bandBottom;
   let k = 0;
   for (const hnt of fx.hints) {
     const t = hnt.age / hnt.life;
     ctx.globalAlpha = Math.max(0, 1 - t * t);
     setFont(ctx, 19 * u, true); ctx.textAlign = 'center';
-    const y = ps.y - (98 + 30 * k) * u - 12 * u * t;
+    const y = below ? ps.y + (112 + 30 * k) * u + 12 * u * t : ps.y - (98 + 30 * k) * u - 12 * u * t;
     const w = ctx.measureText(hnt.text).width + 18 * u;
     ctx.fillStyle = 'rgba(5,8,12,0.80)'; ctx.fillRect(ps.x - w / 2, y - 20 * u, w, 28 * u);
     ctx.fillStyle = hnt.warn ? '#ffd0d0' : '#ffffff'; ctx.fillText(hnt.text, ps.x, y);

@@ -85,7 +85,7 @@ export function hudLayout(vw, vh, cfg) {
   minimap.x = minimap.panel.x + pad; minimap.y = minimap.panel.y + pad;
   const status = { x: Math.round(20 * u), y: Math.round(20 * u), w: Math.round(380 * u), h: Math.round(128 * u) };
   const top = { x: Math.round(vw / 2 - 170 * u), y: Math.round(16 * u), w: Math.round(340 * u), h: Math.round(64 * u) };
-  const slotW = Math.round(66 * u), slotGap = Math.round(6 * u), slotsW = slotW * 5 + slotGap * 4;
+  const slotW = Math.round(84 * u), slotGap = Math.round(8 * u), slotsW = slotW * 5 + slotGap * 4;
   const free0 = top.x + top.w, free1 = minimap.panel.x;
   const slots = { x: Math.round((free0 + free1) / 2 - slotsW / 2), y: top.y, w: slotsW, h: top.h, slotW, slotGap };
   return { u, minimap, status, top, slots, blockRects: [minimap.panel, status, top, slots] };

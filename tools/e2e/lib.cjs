@@ -8,7 +8,7 @@ const DIST = 'file://' + path.join(ROOT, 'dist', 'index.html');
 const OUT = process.env.LF_EVIDENCE || path.join(ROOT, 'evidence');
 
 async function open(opts) {
-  const o = Object.assign({ width: 1280, height: 720, query: '', video: null, scale: 1, init: null }, opts || {});
+  const o = Object.assign({ width: 1280, height: 720, query: '', video: null, scale: 1, init: null, clock: false }, opts || {});
   const browser = await chromium.launch();
   const ctxOpts = { viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.scale };
   if (o.video) ctxOpts.recordVideo = { dir: o.video, size: { width: o.width, height: o.height } };
@@ -30,8 +30,11 @@ async function open(opts) {
     errors.push(m.type() + ': ' + m.text());
   });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  // clock: 브라우저 시계를 시험이 직접 넘긴다(한 프레임씩 화면을 확인하는 용도). adv()로만 시간이 흐른다.
+  if (o.clock) await page.clock.install({ time: 0 });
   await page.goto(DIST + (o.query ? '?' + o.query : ''));
   await page.waitForFunction(() => !!window.__LF);
+  if (o.clock) await page.clock.pauseAt(5000);      // 여기서부터 시간은 adv()로만 흐른다
   return { browser, context, page, errors, blocked };
 }
 const S = (page, fn, arg) => page.evaluate(fn, arg);
@@ -60,6 +63,8 @@ async function waitTicks(page, n) {
   const t0 = await page.evaluate(() => window.__LF.app.state.tick);
   await page.waitForFunction(([a, b]) => window.__LF.app.state.tick >= a + b || window.__LF.app.state.over, [t0, n], { timeout: 60000 });
 }
+// 시계를 직접 넘기는 페이지에서 프레임 n개(프레임당 16ms)를 진행한다.
+async function adv(page, n) { for (let i = 0; i < n; i++) await page.clock.runFor(16); }
 async function waitUi(page, ui, timeout) { await page.waitForFunction((u) => window.__LF.app.ui === u, ui, { timeout: timeout || 30000 }); }
 function ensureDir(d) { fs.mkdirSync(d, { recursive: true }); return d; }
 function makeChecker(name) {
@@ -71,4 +76,4 @@ function makeChecker(name) {
   };
   return res;
 }
-module.exports = { open, snap, toClient, moveTo, waitTicks, waitUi, ensureDir, makeChecker, OUT, ROOT, S };
+module.exports = { open, snap, toClient, moveTo, waitTicks, waitUi, adv, ensureDir, makeChecker, OUT, ROOT, S };
