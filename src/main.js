@@ -289,7 +289,7 @@ function onSimEvents(events) {
         fx.recoil.delete(ev.id);
         fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 흰 잔상만 잠깐 멈춰 보인다
         fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.22, r0: r, r1: r + (multi ? 1.0 : 0.7), rgb: '255,200,170' });
-        burst(ev.x, ev.y, heavy ? 14 : 9, col[0], 5.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
+        burst(ev.x, ev.y, heavy ? 16 : 11, col[0], 6.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
         burst(ev.x, ev.y, 4, col[1], 3.4, r * 0.34, 0.36, stop, true, ev.dx, ev.dy);
         if (multi) {                // 한 장으로 둘 이상: 금색 고리와 "×N"
           fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.30, r0: r, r1: r + 1.5, rgb: '255,227,107' });

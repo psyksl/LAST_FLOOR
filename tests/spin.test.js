@@ -283,3 +283,20 @@ test('결정론: 같은 시드와 같은 입력이면 회전을 섞어 쓴 90초
   assert.equal(snap(a), snap(b));
   assert.ok(a.stats.byMode.spin.shots >= 10 && a.stats.byMode.spin.hits >= 5, '회전을 실제로 썼다: ' + JSON.stringify(a.stats.byMode.spin) + ' ' + JSON.stringify(a.stats.spinEnds));
 });
+
+test('넉백·무적·자동 발사가 없다: 회전에 맞고 살아남은 적은 맞지 않았을 때와 똑같이 움직이고, 플레이어가 받는 접촉 피해도 같다. 클릭하지 않으면 조준만으로는 나가지 않는다', () => {
+  const setup = () => { const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5); const e = addEnemy(s, 12.0, 10.5, 'heavy'); return { s, e }; };
+  const A = setup(), B = setup();
+  fireSpin(A.s, 14, 10.5);                                             // A: 회전을 쏜다(다음 틱에 중장갑이 맞는다)
+  give(B.s); B.s.fireReadyAt = 0; run(B.s, 1, { cx: 14, cy: 10.5, slot: 2 });   // B: 같은 조준, 클릭 없음
+  assert.equal(B.s.projectiles.length, 0, '클릭이 없으면 발사되지 않는다');
+  for (let k = 1; k <= 60; k++) {
+    const aim = { cx: 10.5 + 3 * Math.cos(k / 5), cy: 10.5 + 3 * Math.sin(k / 5) };   // 조준을 빙 돌려 본다
+    run(A.s, 1, aim); run(B.s, 1, aim);
+    assert.ok(A.e.x === B.e.x && A.e.y === B.e.y, k + '틱째: 맞은 적의 위치가 맞지 않은 적과 같다');
+    assert.equal(A.s.player.hp, B.s.player.hp, k + '틱째: 접촉 피해가 같다(회전이 무적을 주지 않는다)');
+  }
+  assert.equal(A.e.hp, 250 - 65); assert.equal(B.e.hp, 250);
+  assert.ok(A.s.player.hp < A.s.cfg.playerMaxHp, '그 사이 중장갑이 닿아 접촉 피해를 줬다');
+  assert.equal(B.s.projectiles.length, 0); assert.equal(B.s.stats.shots, 0, '조준을 돌리기만 해서는 한 장도 나가지 않는다');
+});

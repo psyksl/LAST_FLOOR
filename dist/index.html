@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LAST FLOOR (p2-a1)</title>
+<title>LAST FLOOR (p2-a2)</title>
 <style>
   html, body { margin: 0; height: 100%; background: #05070b; color: #e8eef5; overflow: hidden;
     font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "WenQuanYi Zen Hei", sans-serif; }
@@ -74,9 +74,9 @@
     </div>
 
     <div class="guide">
-      <b>권장 순서 (5~10분)</b><br>
-      ① <b>일반 + 회전</b>으로 90초 런 한두 번, ② <b>일반 + 관통</b>으로 90초 런 한두 번.<br>
-      봐 주실 것: p1-b2와 비교해 맞히고 잡는 느낌이 나아졌는지 · 회전이나 관통을 일부러 골라 쓴 순간이 있었는지 · 조준선과 뜯길 칸 표시가 알아보기 쉬운지.<br>
+      <b>권장 순서 (5~10분) · p2-a1과 비교</b><br>
+      ① <b>일반 + 회전</b>으로 90초 런 한두 번, ② <b>일반 + 관통</b>으로 90초 런 한 번.<br>
+      봐 주실 것: 회전이 기대한 움직임(내 주위를 도는 공격)인지 · 둘러싸였을 때 회전을 고르고 싶은지 · 맞히고 잡는 느낌의 차이가 느껴지는지 · 붉은 채취 후보가 알아보기 쉽고 빨간 X가 없는 화면이 더 깔끔한지 · 다시 해 보고 싶은 마음이 그대로인지.<br>
       입력(좌클릭 자동 채취), 카메라(추적), 추락(피해 후 복귀)은 P1에서 정한 대로 고정입니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
     </div>
   </div>
@@ -115,7 +115,7 @@
 'use strict';
 // ---- config.js ----
 // LAST FLOOR — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1과 docs/P2_PLAN.md의 N-번호.
-const BUILD_ID = 'p2-a1';
+const BUILD_ID = 'p2-a2';
 
 const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -147,8 +147,10 @@ const DEFAULT_CONFIG = Object.freeze({
   projDamage: 110,         // N-42 (첫 적에서 끝남)
   fireInterval: 0.30,      // N-43 초 (발사 후 대기)
   projRadius: 0.25,        // N-44 칸
-  // 회전 N-81: 모든 대상 같은 피해, 최대 spinMaxHits마리
-  spinDamage: 65, spinMaxHits: 4, spinRadius: 0.60, spinSpeed: 14, spinRange: 7, spinInterval: 0.45,
+  // 회전 N-81 [변경 V5-18, p2-a2]: 발사한 방향에서 시작해 플레이어 주위를 시계 방향으로 돌며 바깥으로 넓어지는 나선.
+  // 모든 대상 같은 피해, 최대 spinMaxHits마리. 궤적 반경(발판 중심) spinOrbitR0 → spinOrbitR1칸, spinOrbitTime초에 spinOrbitDeg도
+  spinDamage: 65, spinMaxHits: 4, spinRadius: 0.60, spinInterval: 0.45,
+  spinOrbitR0: 0.7, spinOrbitR1: 2.7, spinOrbitTime: 0.75, spinOrbitDeg: 360,
   // 관통 N-82: 맞은 순서대로 피해가 줄어든다. 최대 4마리
   pierceDmg1: 75, pierceDmg2: 70, pierceDmg3: 65, pierceDmg4: 60,
   pierceRadius: 0.20, pierceSpeed: 22, pierceRange: 10, pierceInterval: 0.45,
@@ -175,9 +177,9 @@ const DEFAULT_CONFIG = Object.freeze({
   camViewW: 16, camViewH: 9, // N-70 칸
   arenaMargin: 1,            // 외곽 벽 두께(표시용) 칸
   minimapPitch: 6,           // N-73 px (1080p 기준)
-  hitStopMs: 50,             // N-74 처치 정지 표현(시각 전용, 범위 0~80)
-  hitStopHitMs: 30,          // 명중 정지 표현 [T]
-  hitStopMultiMs: 70,        // 다중 처치 정지 표현 [T]
+  hitStopMs: 75,             // N-74 처치 정지 표현(시각 전용, 범위 0~80) [변경 V5-18: 50 → 75]
+  hitStopHitMs: 55,          // 명중 정지 표현 [T] [변경 V5-18: 30 → 55]
+  hitStopMultiMs: 80,        // 다중 처치 정지 표현 [T] [변경 V5-18: 70 → 80]
   shakePx: 3,                // N-75 (1080p 기준)
 });
 
@@ -368,13 +370,34 @@ function modeSpec(cfg, mode) {
   if (mode === 'spin') {
     const dmg = [];
     for (let i = 0; i < cfg.spinMaxHits; i++) dmg.push(cfg.spinDamage);
-    return { dmg, radius: cfg.spinRadius, speed: cfg.spinSpeed, range: cfg.spinRange, interval: cfg.spinInterval };
+    // 회전은 직선으로 날지 않는다. orbit = 나선 궤적(틱 수, 도는 각, 궤적 반경의 처음과 끝)
+    return { dmg, radius: cfg.spinRadius, interval: cfg.spinInterval,
+      orbit: { ticks: Math.max(1, Math.round(cfg.spinOrbitTime * cfg.tickHz)), sweep: cfg.spinOrbitDeg * Math.PI / 180, r0: cfg.spinOrbitR0, r1: cfg.spinOrbitR1 } };
   }
   if (mode === 'pierce') {
     return { dmg: [cfg.pierceDmg1, cfg.pierceDmg2, cfg.pierceDmg3, cfg.pierceDmg4],
       radius: cfg.pierceRadius, speed: cfg.pierceSpeed, range: cfg.pierceRange, interval: cfg.pierceInterval };
   }
   return { dmg: [cfg.projDamage], radius: cfg.projRadius, speed: cfg.projSpeed, range: cfg.projRange, interval: cfg.fireInterval };
+}
+
+// 나선 회전: 발사 뒤 k틱째에 발판 중심이 회전 중심(플레이어)에서 떨어진 위치. k는 소수여도 된다.
+// 각은 화면에서 시계 방향으로 늘어난다(y가 아래로 커지는 좌표). 반경은 r0에서 r1까지 일정하게 넓어진다.
+function spinOffset(orbit, a0, k) {
+  const f = k / orbit.ticks, a = a0 + orbit.sweep * f, r = orbit.r0 + (orbit.r1 - orbit.r0) * f;
+  return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+}
+const ORBIT_SUB = 4;   // 나선 한 틱을 나누는 구간 수(곡선과 직선 구간의 차이가 0.001칸 아래가 된다)
+// 조준 표시용: (px, py)에 서서 (ax, ay) 방향으로 회전을 쏘면 발판 중심이 지나갈 점들(처음 위치 포함, 틱마다 ORBIT_SUB개).
+// 맵 밖으로 나가는 점에서 끊는다(실제 발판도 거기서 끝난다). 플레이어가 서 있을 때의 실제 궤적과 같다.
+function spinPreviewPath(cfg, px, py, ax, ay) {
+  const orbit = modeSpec(cfg, 'spin').orbit, a0 = Math.atan2(ay, ax), pts = [];
+  for (let i = 0; i <= orbit.ticks * ORBIT_SUB; i++) {
+    const o = spinOffset(orbit, a0, i / ORBIT_SUB), x = px + o.x, y = py + o.y;
+    pts.push({ x, y });
+    if (i > 0 && (x < 0 || y < 0 || x > cfg.mapW || y > cfg.mapH)) break;
+  }
+  return pts;
 }
 
 // 적 종류별 수치. 속도에는 안전 상한을 건다(어떤 설정에서도 플레이어보다 느리다).
@@ -448,6 +471,8 @@ function emptyStats() {
     // P2-A: 방식별 기록(shots 투척, shotsHit 한 마리 이상 맞힌 투척, hits 맞힌 횟수, kills 처치), 한 발 다중 처치, 종류별 등장·처치
     byMode: { normal: { shots: 0, shotsHit: 0, hits: 0, kills: 0 }, spin: { shots: 0, shotsHit: 0, hits: 0, kills: 0 }, pierce: { shots: 0, shotsHit: 0, hits: 0, kills: 0 } },
     multiKillShots: 0, bestMultiKill: 0, modeSwitches: 0,
+    // p2-a2: 회전이 끝난 이유(hits 네 번째 명중, time 한 바퀴 끝, out 맵 밖, fall 회전 중 추락)
+    spinEnds: { hits: 0, time: 0, out: 0, fall: 0 },
     spawnedByType: { normal: 0, fast: 0, heavy: 0 }, killsByType: { normal: 0, fast: 0, heavy: 0 },
   };
 }
@@ -723,8 +748,16 @@ function fire(state) {
   tile.state = 'IN_FLIGHT'; tile.lastTick = state.tick;
   // 발사하는 순간의 방식·피해·반경·사거리·속도·최대 타격 수를 발판에 기록한다. 나중의 방식 전환은 영향이 없다.
   const mode = state.mode, spec = modeSpec(cfg, mode);
-  state.projectiles.push({ x: p.x, y: p.y, px: p.x, py: p.y, dx, dy, dist: 0, tileId: tile.id, bornAt: state.time,
-    mode, dmg: spec.dmg, radius: spec.radius, speed: spec.speed, range: spec.range, maxHits: spec.dmg.length, hitIds: [], kills: 0 });
+  const pr = { x: p.x, y: p.y, px: p.x, py: p.y, dx, dy, dist: 0, tileId: tile.id, bornAt: state.time,
+    mode, dmg: spec.dmg, radius: spec.radius, speed: spec.speed, range: spec.range, maxHits: spec.dmg.length, hitIds: [], kills: 0 };
+  if (spec.orbit) {
+    // 회전(나선): 시작 각과 궤적 값을 발사 순간에 기록한다. 중심(cx, cy)은 틱마다 플레이어 위치를 따라간다.
+    pr.orbit = spec.orbit; pr.a0 = Math.atan2(dy, dx); pr.k = 0; pr.cx = p.x; pr.cy = p.y;
+    const o = spinOffset(pr.orbit, pr.a0, 0);
+    pr.x = pr.px = p.x + o.x; pr.y = pr.py = p.y + o.y;
+    pr.dx = -dy; pr.dy = dx;        // 나아가는 방향(시계 방향 접선). 표시와 타격 방향에 쓴다
+  }
+  state.projectiles.push(pr);
   resetHand(h);
   state.fireReadyAt = state.time + spec.interval;   // 대기 타이머는 하나. 방금 쏜 방식의 대기 시간이 적용된다
   state.stats.shots++; state.stats.byMode[mode].shots++;
@@ -788,9 +821,74 @@ function handleActions(state, inp) {
 }
 
 // ---------- 투사체 ----------
-// 일반은 첫 적에서 끝난다. 회전·관통은 최대 타격 수만큼 맞히거나 사거리 끝·맵 밖에서 끝난다(발판은 끝날 때 한 번만 SPENT).
-// 한 틱에 여러 적과 닿으면 가까운 순서, 거리가 같으면 ID가 작은 쪽이 먼저다. 같은 적은 한 발에 한 번만 맞는다.
+// 일반은 첫 적에서 끝난다. 관통은 최대 타격 수만큼 맞히거나 사거리 끝·맵 밖에서 끝난다(발판은 끝날 때 한 번만 SPENT).
+// 회전은 플레이어 주위를 도는 나선을 따라가며 최대 타격 수·한 바퀴 끝·맵 밖·플레이어 추락 중 먼저 온 것에서 끝난다.
+// 한 틱에 여러 적과 닿으면 가까운(경로에서 먼저 닿는) 순서, 같으면 ID가 작은 쪽이 먼저다. 같은 적은 한 발에 한 번만 맞는다.
 // 이번 틱에 죽은 적은 틱이 끝날 때 치운다(같은 틱에 겹쳐 온 다른 발판은 그 적에 맞는다. p1-b2와 같다).
+
+// (pr.x, pr.y)에서 (ux, uy) 방향으로 len만큼 가는 구간에서 가장 먼저 닿는, 아직 맞지 않은 적. 없으면 null.
+function firstContact(state, pr, ux, uy, len) {
+  let bestT = Infinity, bestE = null;
+  for (const e of state.enemies) {
+    if (pr.hitIds.length > 0 && pr.hitIds.indexOf(e.id) >= 0) continue;
+    const hitR = pr.radius + e.r;
+    const ox = e.x - pr.x, oy = e.y - pr.y;
+    const proj = ox * ux + oy * uy;
+    const perp2 = ox * ox + oy * oy - proj * proj;
+    if (perp2 > hitR * hitR) continue;
+    const half = Math.sqrt(hitR * hitR - perp2);
+    let t = proj - half;
+    if (t < 0) { if (proj + half < 0) continue; t = 0; }
+    if (t <= len + EPS && t < bestT) { bestT = t; bestE = e; }
+  }
+  return bestE ? { e: bestE, t: bestT } : null;
+}
+// 발판이 지금 위치에서 적 e를 맞힌다. 피해·처치·기록·알림. 최대 타격 수에 닿았으면 true.
+function applyHit(state, pr, e, ux, uy) {
+  const ms = state.stats.byMode[pr.mode];
+  const dmg = pr.dmg[pr.hitIds.length];
+  pr.hitIds.push(e.id);
+  e.hp -= dmg; e.hitAt = state.time;
+  state.stats.hits++; ms.hits++;
+  if (pr.hitIds.length === 1) ms.shotsHit++;
+  // hx, hy = 닿은 순간의 발판 위치(표시용)
+  const info = { x: e.x, y: e.y, dx: ux, dy: uy, id: e.id, enemy: e.type, mode: pr.mode, dmg, hx: pr.x, hy: pr.y };
+  if (e.hp <= 0 && !e.dead) {
+    e.dead = true; state.stats.kills++; ms.kills++; state.stats.killsByType[e.type]++;
+    pr.kills++;
+    if (pr.kills === 2) state.stats.multiKillShots++;
+    if (pr.kills > state.stats.bestMultiKill) state.stats.bestMultiKill = pr.kills;
+    info.chain = pr.kills;     // 이 발판 한 장으로 잡은 수(표시용)
+    emit(state, 'kill', info);
+  } else emit(state, 'hit', info);
+  return pr.hitIds.length >= pr.maxHits;
+}
+
+// 회전 발판 한 틱. 끝났으면 이유('hits' | 'time' | 'out' | 'fall'), 아니면 ''.
+function moveOrbit(state, pr) {
+  const p = state.player, cfg = state.cfg, o = pr.orbit;
+  // 회전 중에 추락이 확정됐거나 쓰러졌으면 회전만 끝낸다(복귀 순간 궤적이 건너뛰며 맞히는 일을 막는다). 발판은 그대로 소모된다.
+  if (p.status !== 'alive') return 'fall';
+  const c0x = pr.cx, c0y = pr.cy, k0 = pr.k;
+  for (let j = 1; j <= ORBIT_SUB; j++) {
+    const f = j / ORBIT_SUB, off = spinOffset(o, pr.a0, k0 + f);
+    const tx = c0x + (p.x - c0x) * f + off.x, ty = c0y + (p.y - c0y) * f + off.y;
+    let len = Math.hypot(tx - pr.x, ty - pr.y);
+    if (len > 1e-12) { pr.dx = (tx - pr.x) / len; pr.dy = (ty - pr.y) / len; }
+    for (;;) {
+      const c = firstContact(state, pr, pr.dx, pr.dy, len);
+      if (!c) break;
+      pr.x += pr.dx * c.t; pr.y += pr.dy * c.t;
+      if (applyHit(state, pr, c.e, pr.dx, pr.dy)) return 'hits';
+      len = Math.max(0, len - c.t);
+    }
+    pr.x = tx; pr.y = ty;
+    if (pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH) return 'out';
+  }
+  pr.k = k0 + 1; pr.cx = p.x; pr.cy = p.y;
+  return pr.k >= o.ticks ? 'time' : '';
+}
+
 function updateProjectiles(state, dt) {
   const cfg = state.cfg, list = state.projectiles;
   for (let k = list.length - 1; k >= 0; k--) {
@@ -799,49 +897,30 @@ function updateProjectiles(state, dt) {
     // 이번 틱에 발사된 발판은 다음 틱부터 움직인다(발판 한 틱 1회 전이).
     const tile = state.tiles[pr.tileId];
     if (tile.lastTick === state.tick) continue;
-    let len = Math.min(pr.speed * dt, pr.range - pr.dist);
-    const ms = state.stats.byMode[pr.mode];
-    let ended = false;
-    for (;;) {
-      // 남은 이동 구간에서 가장 먼저 닿는 적을 찾는다(스윕).
-      let bestT = Infinity, bestE = null;
-      for (const e of state.enemies) {
-        if (pr.hitIds.length > 0 && pr.hitIds.indexOf(e.id) >= 0) continue;
-        const hitR = pr.radius + e.r;
-        const ox = e.x - pr.x, oy = e.y - pr.y;
-        const proj = ox * pr.dx + oy * pr.dy;
-        const perp2 = ox * ox + oy * oy - proj * proj;
-        if (perp2 > hitR * hitR) continue;
-        const half = Math.sqrt(hitR * hitR - perp2);
-        let t = proj - half;
-        if (t < 0) { if (proj + half < 0) continue; t = 0; }
-        if (t <= len + EPS && t < bestT) { bestT = t; bestE = e; }
+    if (pr.orbit) {
+      const why = moveOrbit(state, pr);
+      if (why === '') continue;
+      state.stats.spinEnds[why]++;
+      if (pr.hitIds.length === 0) { state.stats.misses++; emit(state, 'miss', { x: pr.x, y: pr.y, mode: pr.mode, why }); }
+      else if (why !== 'hits') emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode, why });
+    } else {
+      let len = Math.min(pr.speed * dt, pr.range - pr.dist);
+      let ended = false;
+      for (;;) {
+        // 남은 이동 구간에서 가장 먼저 닿는 적을 찾는다(스윕).
+        const c = firstContact(state, pr, pr.dx, pr.dy, len);
+        if (!c) break;
+        pr.x += pr.dx * c.t; pr.y += pr.dy * c.t;
+        if (applyHit(state, pr, c.e, pr.dx, pr.dy)) { ended = true; break; }
+        pr.dist += c.t; len = Math.max(0, len - c.t);
       }
-      if (!bestE) break;
-      pr.x += pr.dx * bestT; pr.y += pr.dy * bestT;
-      const dmg = pr.dmg[pr.hitIds.length];
-      pr.hitIds.push(bestE.id);
-      bestE.hp -= dmg; bestE.hitAt = state.time;
-      state.stats.hits++; ms.hits++;
-      if (pr.hitIds.length === 1) ms.shotsHit++;
-      const info = { x: bestE.x, y: bestE.y, dx: pr.dx, dy: pr.dy, id: bestE.id, enemy: bestE.type, mode: pr.mode, dmg };
-      if (bestE.hp <= 0 && !bestE.dead) {
-        bestE.dead = true; state.stats.kills++; ms.kills++; state.stats.killsByType[bestE.type]++;
-        pr.kills++;
-        if (pr.kills === 2) state.stats.multiKillShots++;
-        if (pr.kills > state.stats.bestMultiKill) state.stats.bestMultiKill = pr.kills;
-        info.chain = pr.kills;     // 이 발판 한 장으로 잡은 수(표시용)
-        emit(state, 'kill', info);
-      } else emit(state, 'hit', info);
-      if (pr.hitIds.length >= pr.maxHits) { ended = true; break; }
-      pr.dist += bestT; len = Math.max(0, len - bestT);
-    }
-    if (!ended) {
-      pr.x += pr.dx * len; pr.y += pr.dy * len; pr.dist += len;
-      const out = pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH;
-      if (!out && pr.dist < pr.range - EPS) continue;
-      if (pr.hitIds.length === 0) { state.stats.misses++; emit(state, 'miss', { x: pr.x, y: pr.y, mode: pr.mode }); }
-      else emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode });
+      if (!ended) {
+        pr.x += pr.dx * len; pr.y += pr.dy * len; pr.dist += len;
+        const out = pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH;
+        if (!out && pr.dist < pr.range - EPS) continue;
+        if (pr.hitIds.length === 0) { state.stats.misses++; emit(state, 'miss', { x: pr.x, y: pr.y, mode: pr.mode }); }
+        else emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode });
+      }
     }
     tile.state = 'SPENT'; tile.lastTick = state.tick;
     list.splice(k, 1);
@@ -1064,6 +1143,7 @@ function checkInvariants(state) {
   for (const q of state.projectiles) {
     if (q.hitIds.length > q.maxHits || new Set(q.hitIds).size !== q.hitIds.length) v.push('projectile hit count/duplicate');
     if (state.tiles[q.tileId].state !== 'IN_FLIGHT') v.push('projectile tile not IN_FLIGHT');
+    if (q.orbit && !(q.k >= 0 && q.k < q.orbit.ticks)) v.push('spin past its turn');
   }
   if (!state.owned[state.mode]) v.push('current mode not owned ' + state.mode);
   if (state.stats.maxEnemySpeed >= cfg.playerSpeed - 1e-9) v.push('enemy speed >= player speed');
@@ -1144,6 +1224,7 @@ function buildSummary(state, buildId) {
     '방식별: ' + modeLine('normal'),
     '        ' + modeLine('spin'),
     '        ' + modeLine('pierce'),
+  ].concat(state.owned.spin ? ['회전이 끝난 이유: 네 번째 명중 ' + s.spinEnds.hits + ' · 한 바퀴 ' + s.spinEnds.time + ' · 맵 밖 ' + s.spinEnds.out + ' · 추락 ' + s.spinEnds.fall] : [], [
     '채취 ' + (s.harvestManual + s.harvestAuto) + ' (정밀 ' + s.harvestManual + ', 자동 ' + s.harvestAuto + ')' +
       ' / 실패 ' + fmtCounts(s.harvestFails) + ' / 취소 ' + fmtCounts(s.harvestCancels),
     '설치 ' + s.places + ' / 설치 실패 ' + fmtCounts(s.placeFails) + ' / 되돌린 채취 ' + s.undoneHarvests,
@@ -1158,7 +1239,7 @@ function buildSummary(state, buildId) {
     '실측 속도(칸/초): 플레이어 최대 ' + s.maxPlayerSpeed.toFixed(2) + ' / 적 최대 ' + s.maxEnemySpeed.toFixed(2),
     '적이 구멍 위에 있던 시간 비율 ' + (s.enemyTicks > 0 ? (100 * s.enemyHoleTicks / s.enemyTicks).toFixed(1) + '%' : '-') +
       ' / 자원 고갈 상태 ' + (s.exhaustedTicks / cfg.tickHz).toFixed(1) + '초',
-  ];
+  ]);
   return lines.join('\n');
 }
 
@@ -1289,7 +1370,7 @@ const FONT = '"Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","W
 const COLOR = {
   abyss: '#05070b', wall: '#1a212b', wallEdge: '#3b4758',
   floorA: '#34485f', floorB: '#2e4157', floorLine: '#516b88', floorSide: '#16202c',
-  green: '#42C77A', red: '#E55757', amber: '#ffb84d',
+  green: '#42C77A', red: '#E55757', amber: '#ffb84d', cand: 'rgba(222,44,56,0.95)', candLine: 'rgba(255,150,150,0.95)',
   player: '#f4f7fb', accent: '#4fb3ff', enemy: '#ff6a4d', enemyCore: '#57160e',
   tile: '#a9c0d8', tileEdge: '#e6eef7', panel: 'rgba(8,12,18,0.72)', text: '#e8eef5', dim: '#93a1b2',
 };
@@ -1406,17 +1487,11 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.strokeRect(sx + inset, sy + inset - lift, sc - inset * 2, sc - inset * 2);
   }
 
-  // 채취 후보 강조: 굵은 테두리(칸의 8%) + 네 모서리 꺾쇠 + 옅은 채움. 깜빡이지 않는다.
+  // 채취 후보: 그 칸의 발판 표면을 붉은 불투명 색으로 칠한다(칸 사이 틈은 그대로). 굵은 테두리와 꺾쇠는 없다(V5-18). 깜빡이지 않는다.
   if (state.candidate) {
-    const c = state.candidate, sx = W(c.cx), sy = H(c.cy), lw = Math.max(2, sc * 0.08), o = lw / 2, L = sc * 0.30;
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(sx + o, sy + o, sc - lw, sc - lw);
-    ctx.strokeStyle = 'rgba(255,255,255,0.80)'; ctx.lineWidth = lw; ctx.strokeRect(sx + o, sy + o, sc - lw, sc - lw);
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = lw * 1.6; ctx.lineCap = 'square';
-    ctx.beginPath();
-    for (const [ax, ay, dx, dy] of [[sx, sy, 1, 1], [sx + sc, sy, -1, 1], [sx, sy + sc, 1, -1], [sx + sc, sy + sc, -1, -1]]) {
-      ctx.moveTo(ax + dx * L, ay + dy * o); ctx.lineTo(ax + dx * o, ay + dy * o); ctx.lineTo(ax + dx * o, ay + dy * L);
-    }
-    ctx.stroke(); ctx.lineCap = 'butt';
+    const c = state.candidate, sx = W(c.cx), sy = H(c.cy);
+    ctx.fillStyle = COLOR.cand; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    ctx.fillStyle = COLOR.candLine; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, Math.max(1, sc * 0.035));
   }
   // 채취·설치 사거리(칸 중심이 이 원 안에 있어야 한다)
   if (p.status === 'alive' && h.state !== 'harvesting') {
@@ -1424,27 +1499,38 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = Math.max(1, sc * 0.02);
     ctx.beginPath(); ctx.arc(W(rx), H(ry), cfg.harvestRange * sc, 0, Math.PI * 2); ctx.stroke();
   }
-  // 설치 미리보기: 가능 = 초록 채움과 놓일 발판 윤곽, 불가 = 빨간 테두리와 X (색과 모양 둘 다 다르다)
-  if (state.placePreview) {
-    const c = state.placePreview, sx = W(c.cx), sy = H(c.cy), lw = Math.max(2, sc * 0.05);
-    ctx.lineWidth = lw;
-    if (c.ok) {
-      ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
-    } else {
-      ctx.fillStyle = 'rgba(229,87,87,0.14)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.strokeStyle = COLOR.red; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.beginPath(); ctx.moveTo(sx + sc * 0.28, sy + sc * 0.28); ctx.lineTo(sx + sc * 0.72, sy + sc * 0.72);
-      ctx.moveTo(sx + sc * 0.72, sy + sc * 0.28); ctx.lineTo(sx + sc * 0.28, sy + sc * 0.72); ctx.stroke();
-    }
+  // 설치 미리보기: 설치할 수 있는 구멍에만 옅은 녹색으로 표시한다. 설치할 수 없는 구멍에는 아무것도 그리지 않는다(V5-18).
+  if (state.placePreview && state.placePreview.ok) {
+    const c = state.placePreview, sx = W(c.cx), sy = H(c.cy);
+    ctx.lineWidth = Math.max(2, sc * 0.05);
+    ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
   }
 
   const ppx = lerp(p.px, p.x, alpha), ppy = lerp(p.py, p.y, alpha);
 
   // 조준선: 빈손이면 없다. 채취하는 동안 서서히 나타나고, 들고 있으면 현재 공격 방식의 폭과 사거리로 그린다.
   const aimA = h.state === 'held' ? 1 : (h.state === 'harvesting' ? Math.min(1, Math.max(0, (state.time - h.t0) / cfg.harvestTime)) : 0);
-  if (p.status === 'alive' && aimA > 0) {
+  if (p.status === 'alive' && aimA > 0 && state.mode === 'spin') {
+    // 회전(나선): 직선 띠가 아니라 발판 중심이 지나갈 길을 얇은 점선으로 보여 준다. 시작 자리에는 발판 크기의 원, 길 중간과 끝에는 도는 방향 화살촉.
+    // 한꺼번에 전부 때리는 공격으로 보이지 않게 면을 칠하지 않는다. 맵 밖으로 나가는 곳에서 끊긴다(실제 발판도 거기서 끝난다).
+    const spec = modeSpec(cfg, 'spin'), rgb = MODE_RGB.spin, pts = spinPreviewPath(cfg, ppx, ppy, p.aimX, p.aimY), n = pts.length;
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.62 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1.5, sc * 0.035);
+    ctx.setLineDash([sc * 0.20, sc * 0.13]);
+    ctx.beginPath(); ctx.moveTo(W(pts[0].x), H(pts[0].y));
+    for (let i = 1; i < n; i++) ctx.lineTo(W(pts[i].x), H(pts[i].y));
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(' + rgb + ',' + (0.80 * aimA).toFixed(3) + ')';
+    for (const i of [Math.floor(n * 0.5), n - 1]) {
+      if (i < 2) continue;
+      const a = Math.atan2(pts[i].y - pts[i - 2].y, pts[i].x - pts[i - 2].x), hx = W(pts[i].x), hy = H(pts[i].y), L = sc * 0.26;
+      ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * L * 0.6, hy + Math.sin(a) * L * 0.6);
+      ctx.lineTo(hx + Math.cos(a + 2.5) * L, hy + Math.sin(a + 2.5) * L); ctx.lineTo(hx + Math.cos(a - 2.5) * L, hy + Math.sin(a - 2.5) * L); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(' + rgb + ',' + (0.12 * aimA).toFixed(3) + ')'; ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.70 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * 0.025);
+    ctx.beginPath(); ctx.arc(W(pts[0].x), H(pts[0].y), spec.radius * sc, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (p.status === 'alive' && aimA > 0) {
     const spec = modeSpec(cfg, state.mode), rgb = MODE_RGB[state.mode];
     const ax = p.aimX, ay = p.aimY, nx = -ay * spec.radius, ny = ax * spec.radius, ex = ppx + ax * spec.range, ey = ppy + ay * spec.range;
     ctx.fillStyle = 'rgba(' + rgb + ',' + (0.09 * aimA).toFixed(3) + ')';
@@ -1457,13 +1543,27 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.setLineDash([]);
   }
 
-  // 적: 종류마다 모양이 다르다. 맞으면 맞은 방향으로 살짝 밀려 보였다 돌아온다(표시만. 판정 위치는 그대로다).
+  // 회전 발판이 지나온 길(잔상). 적보다 먼저 그려 적을 가리지 않는다. 머리 쪽이 진하고 꼬리로 갈수록 옅고 가늘다.
+  for (const [id, tr] of fx.trails) {
+    const q = tr.live ? state.projectiles.find((z) => z.tileId === id) : null, pts = tr.pts.slice();
+    if (q) pts.push({ x: lerp(q.px, q.x, alpha), y: lerp(q.py, q.y, alpha), age: 0 });
+    ctx.lineCap = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      const k = Math.max(0, 1 - pts[i].age / tr.life);
+      if (k <= 0) continue;
+      ctx.strokeStyle = 'rgba(' + MODE_RGB.spin + ',' + (0.55 * k * k).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * (0.08 + 0.34 * k));
+      ctx.beginPath(); ctx.moveTo(W(pts[i - 1].x), H(pts[i - 1].y)); ctx.lineTo(W(pts[i].x), H(pts[i].y)); ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  }
+
+  // 적: 종류마다 모양이 다르다. 맞으면 맞은 방향으로 밀려 보였다 돌아오고 잠깐 부풀었다 줄어든다(표시만. 판정 위치와 크기는 그대로다).
   for (const e of state.enemies) {
-    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha);
+    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha), puff = 1;
     const rc = fx.recoil.get(e.id);
-    if (rc) { const k = 0.16 * Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * k; ey += rc.dy * k; }
-    const r = e.r, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
-    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = state.time - e.hitAt < 0.09;
+    if (rc) { const k = Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * rc.amp * k; ey += rc.dy * rc.amp * k; puff = 1 + 0.16 * k; }
+    const r = e.r * puff, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
+    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = state.time - e.hitAt < 0.11;
     if (e.type === 'fast') {       // 긴 꼬리 빛(이동 반대 방향)
       const vx = e.x - e.px, vy = e.y - e.py, vl = Math.hypot(vx, vy);
       if (vl > 1e-6) {
@@ -1490,12 +1590,14 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
   // 날아가는 발판: 방식마다 모양과 꼬리가 다르다(일반 네모, 회전 도는 바람개비, 관통 길고 가는 창). 크기는 판정 반경을 따른다.
   for (const q of state.projectiles) {
     const qx = lerp(q.px, q.x, alpha), qy = lerp(q.py, q.y, alpha), rgb = MODE_RGB[q.mode];
-    const tl = Math.min(q.mode === 'pierce' ? 2.6 : (q.mode === 'spin' ? 0.9 : 1.2), q.dist);
-    const g2 = ctx.createLinearGradient(W(qx), H(qy), W(qx - q.dx * tl), H(qy - q.dy * tl));
-    g2.addColorStop(0, 'rgba(' + rgb + ',0.55)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
-    ctx.strokeStyle = g2; ctx.lineWidth = sc * q.radius * (q.mode === 'spin' ? 1.7 : 1.1); ctx.lineCap = 'round';
-    if (tl > 0.01) { ctx.beginPath(); ctx.moveTo(W(qx - q.dx * tl), H(qy - q.dy * tl)); ctx.lineTo(W(qx), H(qy)); ctx.stroke(); }
-    ctx.lineCap = 'butt';
+    const tl = q.orbit ? 0 : Math.min(q.mode === 'pierce' ? 2.6 : 1.2, q.dist);   // 회전의 꼬리는 위에서 지나온 길로 그린다
+    if (tl > 0.01) {
+      const g2 = ctx.createLinearGradient(W(qx), H(qy), W(qx - q.dx * tl), H(qy - q.dy * tl));
+      g2.addColorStop(0, 'rgba(' + rgb + ',0.55)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
+      ctx.strokeStyle = g2; ctx.lineWidth = sc * q.radius * 1.1; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(W(qx - q.dx * tl), H(qy - q.dy * tl)); ctx.lineTo(W(qx), H(qy)); ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
     ctx.save(); ctx.translate(W(qx), H(qy));
     if (q.mode === 'pierce') ctx.rotate(Math.atan2(q.dy, q.dx)); else ctx.rotate((state.time - q.bornAt) * (q.mode === 'spin' ? 30 : 12));
     if (q.mode === 'spin') { ctx.strokeStyle = 'rgba(' + rgb + ',0.45)'; ctx.lineWidth = Math.max(1, sc * 0.03); ctx.beginPath(); ctx.arc(0, 0, q.radius * sc, 0, Math.PI * 1.5); ctx.stroke(); }
@@ -1556,13 +1658,25 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
   // 살아 있는 적, 플레이어, 구멍, 날아가는 발판은 언제나 실제 위치에 그린다.
   for (const gh of fx.ghosts) {
     ctx.fillStyle = '#ffffff';
-    if (gh.enemy) { enemyPath(ctx, gh.enemy, W(gh.x), H(gh.y - 0.10), gh.r * 1.08 * sc); ctx.fill(); }
-    else {
-      ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(0.6);
-      ctx.fillRect(-sc * 0.22, -sc * 0.035, sc * 0.44, sc * 0.07); ctx.fillRect(-sc * 0.035, -sc * 0.22, sc * 0.07, sc * 0.44);
+    if (gh.enemy) { enemyPath(ctx, gh.enemy, W(gh.x), H(gh.y - 0.10), gh.r * 1.15 * sc); ctx.fill(); }
+    else {                         // 닿은 자리에 박힌 발판(흰색)
+      ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(gh.rot);
+      modeShape(ctx, gh.mode, sc * (gh.mode === 'spin' ? 0.57 : (gh.mode === 'pierce' ? 0.52 : 0.5)), '255,255,255', Math.max(1, sc * 0.03));
       ctx.restore();
     }
   }
+  // 충돌 번쩍임: 발판이 적에 닿은 바로 그 자리에서, 닿은 프레임부터. 흰 속 + 색 테두리의 마름모꼴 섬광이 나아가던 방향으로 길게 퍼진다.
+  for (const sp of fx.sparks) {
+    const t = sp.age / sp.life, k = 1 - t, L = sp.size * (0.55 + 0.75 * t) * sc, w = sp.size * 0.42 * k * sc, a = Math.atan2(sp.dy, sp.dx);
+    ctx.save(); ctx.translate(W(sp.x), H(sp.y)); ctx.rotate(a); ctx.globalAlpha = Math.min(1, k * 1.6);
+    for (const [len, wid, col] of [[L * 1.25, w * 1.35, 'rgb(' + sp.rgb + ')'], [L, w * 0.8, '#ffffff']]) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(len * 1.25, 0); ctx.lineTo(0, -wid); ctx.lineTo(-len * 0.55, 0); ctx.lineTo(0, wid); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, -len * 0.8); ctx.lineTo(wid * 0.7, 0); ctx.lineTo(0, len * 0.8); ctx.lineTo(-wid * 0.7, 0); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
   // 충격 고리
   for (const rg of fx.rings) {
     if (rg.age < 0) continue;
@@ -1589,7 +1703,7 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
   for (const tx of fx.texts) {
     const t = tx.age / tx.life;
     ctx.globalAlpha = Math.max(0, 1 - t * t);
-    setFont(ctx, sc * 0.42 * (1 + 0.5 * Math.max(0, 1 - tx.age / 0.12)), true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    setFont(ctx, sc * 0.50 * (1 + 0.7 * Math.max(0, 1 - tx.age / 0.12)), true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = Math.max(2, sc * 0.06); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
     ctx.fillStyle = '#ffe36b'; ctx.fillText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
   }
@@ -1814,8 +1928,10 @@ function drawStartPick(ctx, state, cam, hover, now) {
 // ---- render/audio.js ----
 // 코드 합성 효과음 9종(투척, 타격, 중장갑 타격, 처치, 추락, 채취 완료, 설치, 피격, 방식 전환). 외부 음원 파일 없음.
 // calls = 효과음 요청 횟수, played = 실제로 소리를 낸 횟수(음소거면 늘지 않는다). 자체 QA에서 확인하는 용도다.
+// p2-a2(V5-18): 충돌·처치음이 투척음보다 분명하게 들리도록 투척음을 줄이고, 타격·처치음 앞머리에 짧고 날카로운 소리를 붙였다.
+// 여러 소리가 겹쳐도 깨지지 않게 모든 소리를 한 곳(bus)에 모아, 크기 0.5를 넘는 부분만 부드럽게 눌러서 내보낸다.
 function makeAudio() {
-  return { ctx: null, muted: false, last: {}, calls: {}, played: 0 };
+  return { ctx: null, muted: false, last: {}, calls: {}, played: 0, bus: null };
 }
 function ensure(A) {
   if (A.ctx) return A.ctx;
@@ -1828,24 +1944,44 @@ function audioUnlock(A) {
   const c = ensure(A);
   if (c && c.state === 'suspended') c.resume();
 }
-function tone(A, type, f0, f1, dur, vol) {
+function ready(A) {
   const c = ensure(A);
-  if (!c || A.muted || c.state !== 'running') return;
-  const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  return c && !A.muted && (A.offline || c.state === 'running') ? c : null;
+}
+// 모든 효과음은 이 한 곳을 거쳐 나간다. 크기 0.5까지는 그대로 통과하고, 여러 소리가 겹쳐 그보다 커지면 부드럽게 눌러 0.95를 넘지 않게 한다(소리 깨짐 방지).
+function bus(A, c) {
+  if (!A.bus) {
+    const sh = c.createWaveShaper(), N = 2049, curve = new Float32Array(N), LIM = 4;      // 입력 -4 ~ +4를 곡선에 대응
+    for (let i = 0; i < N; i++) {
+      const x = (i / (N - 1) * 2 - 1) * LIM, a = Math.abs(x);
+      curve[i] = Math.sign(x) * (a <= 0.5 ? a : 0.5 + 0.45 * Math.tanh((a - 0.5) / 0.45));
+    }
+    const pre = c.createGain(); pre.gain.value = 1 / LIM;
+    sh.curve = curve; sh.oversample = '2x';
+    pre.connect(sh); sh.connect(c.destination);
+    A.bus = pre;
+  }
+  return A.bus;
+}
+// at = 지금부터 몇 초 뒤에 낼지(기본 0)
+function tone(A, type, f0, f1, dur, vol, at) {
+  const c = ready(A);
+  if (!c) return;
+  const t = c.currentTime + (at || 0), o = c.createOscillator(), g = c.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g); g.connect(bus(A, c)); o.start(t); o.stop(t + dur + 0.02);
   A.played++;
 }
-function noise(A, dur, vol, freq) {
-  const c = ensure(A);
-  if (!c || A.muted || c.state !== 'running') return;
+function noise(A, dur, vol, freq, at) {
+  const c = ready(A);
+  if (!c) return;
   const n = Math.floor(c.sampleRate * dur), buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
   const src = c.createBufferSource(), g = c.createGain(), f = c.createBiquadFilter();
   f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
   src.buffer = buf; g.gain.value = vol;
-  src.connect(f); f.connect(g); g.connect(c.destination); src.start();
+  src.connect(f); f.connect(g); g.connect(bus(A, c)); src.start(c.currentTime + (at || 0));
   A.played++;
 }
 // 같은 효과음이 gap초 안에 겹치면 건너뛴다(겹침 상한). 요청 횟수는 센다.
@@ -1856,27 +1992,50 @@ function begin(A, name, gap) {
   A.last[name] = now;
   return true;
 }
-// 투척음은 방식마다 높이가 다르다: 일반 중간, 회전 낮고 길게, 관통 높고 짧게
+// 투척음은 방식마다 다르다: 일반 중간, 회전 낮고 길게 도는 소리, 관통 높고 짧게. 충돌음보다 작다.
 function sfxThrow(A, mode) {
   if (!begin(A, 'throw', 0)) return;
-  if (mode === 'spin') { tone(A, 'sawtooth', 300, 120, 0.20, 0.13); noise(A, 0.16, 0.09, 1300); }
-  else if (mode === 'pierce') { tone(A, 'square', 980, 420, 0.08, 0.09); noise(A, 0.06, 0.10, 4200); }
-  else { tone(A, 'triangle', 520, 180, 0.11, 0.16); noise(A, 0.08, 0.10, 2400); }
+  if (mode === 'spin') { tone(A, 'sawtooth', 250, 150, 0.34, 0.07); noise(A, 0.40, 0.055, 950); }
+  else if (mode === 'pierce') { tone(A, 'square', 980, 420, 0.08, 0.06); noise(A, 0.06, 0.07, 4200); }
+  else { tone(A, 'triangle', 520, 180, 0.11, 0.10); noise(A, 0.08, 0.06, 2400); }
 }
-function sfxHit(A) { if (begin(A, 'hit', 0.03)) { tone(A, 'square', 240, 55, 0.09, 0.14); noise(A, 0.06, 0.16, 900); } }
-function sfxHitHeavy(A) { if (begin(A, 'hitHeavy', 0.03)) { tone(A, 'sine', 130, 42, 0.16, 0.30); noise(A, 0.10, 0.20, 260); } }
-// 처치: 타격보다 길고, 끝에 높은 음이 붙는다. 한 발로 여러 마리면 더 크고 높다.
+// 타격: 날카로운 앞머리(딱) + 짧은 몸통
+function sfxHit(A) {
+  if (!begin(A, 'hit', 0.03)) return;
+  noise(A, 0.025, 0.30, 3200); tone(A, 'square', 230, 60, 0.10, 0.16); noise(A, 0.07, 0.16, 900);
+}
+// 중장갑 타격: 높은 앞머리 없이 낮고 둔탁하게(쿵)
+function sfxHitHeavy(A) {
+  if (!begin(A, 'hitHeavy', 0.03)) return;
+  tone(A, 'sine', 115, 38, 0.20, 0.42); tone(A, 'triangle', 190, 85, 0.05, 0.14); noise(A, 0.12, 0.22, 220);
+}
+// 처치: 타격보다 크고 낮게 터지고 끝에 높은 음이 붙는다. 한 장으로 여러 마리면 높은 음이 한 번 더 올라간다.
 function sfxKill(A, chain) {
   if (!begin(A, 'kill', 0.02)) return;
   const k = Math.min(3, chain || 1);
-  tone(A, 'square', 200, 48, 0.18, 0.13 + 0.03 * k); noise(A, 0.14, 0.15 + 0.03 * k, 700);
-  tone(A, 'triangle', 620 + 260 * k, 1240 + 380 * k, 0.10 + 0.03 * k, 0.07 + 0.035 * k);
+  noise(A, 0.03, 0.30, 2600); tone(A, 'sine', 175, 40, 0.22, 0.34); noise(A, 0.16, 0.20, 650);
+  tone(A, 'triangle', 620 + 260 * k, 1240 + 380 * k, 0.11, 0.11 + 0.03 * k, 0.015);
+  if (k >= 2) tone(A, 'triangle', 1100 + 300 * k, 1900 + 420 * k, 0.10, 0.13, 0.075);
 }
 function sfxFall(A) { if (begin(A, 'fall', 0)) tone(A, 'sawtooth', 420, 50, 0.42, 0.15); }
 function sfxHarvest(A) { if (begin(A, 'harvest', 0)) { tone(A, 'triangle', 330, 660, 0.06, 0.10); noise(A, 0.04, 0.05, 3000); } }
 function sfxPlace(A) { if (begin(A, 'place', 0)) { tone(A, 'sine', 240, 110, 0.09, 0.20); noise(A, 0.05, 0.10, 600); } }
 function sfxHurt(A) { if (begin(A, 'hurt', 0.05)) { tone(A, 'sawtooth', 190, 80, 0.18, 0.17); noise(A, 0.12, 0.12, 400); } }
 function sfxSwitch(A) { if (begin(A, 'switch', 0)) tone(A, 'square', 1250, 900, 0.035, 0.05); }
+
+// 자체 QA 전용: 효과음 하나를 소리 없이 계산해 크기를 잰다(peak = 최댓값, rms = 처음 0.25초의 평균 크기). 귀로 듣는 확인을 대신하지 않는다.
+const SFX = { throw: sfxThrow, hit: sfxHit, hitHeavy: sfxHitHeavy, kill: sfxKill, fall: sfxFall, harvest: sfxHarvest, place: sfxPlace, hurt: sfxHurt, switch: sfxSwitch };
+function measureSfx(name, arg, times) {
+  const sr = 44100, A = makeAudio();
+  A.ctx = new OfflineAudioContext(1, sr * 0.7, sr); A.offline = true;
+  for (let i = 0; i < (times || 1); i++) { A.last = {}; SFX[name](A, arg); }      // times > 1: 같은 순간에 여러 번 겹쳐 본다
+  return A.ctx.startRendering().then((buf) => {
+    const d = buf.getChannelData(0), n = Math.floor(sr * 0.25);
+    let peak = 0, sq = 0;
+    for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; if (i < n) sq += d[i] * d[i]; }
+    return { peak: +peak.toFixed(3), rms: +Math.sqrt(sq / n).toFixed(4) };
+  });
+}
 
 // ---- input/input.js ----
 // 키·마우스 → 틱 단위 입력. 누르는 순간 1회만 전달한다(자동 반복 없음).
@@ -1975,7 +2134,7 @@ const RESULT_TITLE = { time: '90초 완주', hp: '패배 · HP 0', fall: '패배
 const OPTION_HELP = {
   mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락, 공격 방식을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 30초부터 고속 적, 60초부터 중장갑 적이 섞입니다. 90초를 버티면 완주입니다.' },
   startSkill: {
-    spin: '일반(1번) + 회전(2번). 회전은 폭이 넓어 뭉친 적 여럿을 한 번에 맞힙니다. 피해 65, 최대 4마리, 사거리 7칸.',
+    spin: '일반(1번) + 회전(2번). 회전은 쏜 방향에서 시작해 내 주위를 시계 방향으로 한 바퀴 돌며 바깥으로 넓어집니다(약 2.7칸까지, 0.75초). 가까이 붙은 적을 걷어 냅니다. 피해 65, 최대 4마리.',
     pierce: '일반(1번) + 관통(4번). 관통은 좁지만 멀리 가고 줄지어 선 적을 꿰뚫습니다. 피해 75→70→65→60, 최대 4마리, 사거리 10칸.',
   },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
@@ -1987,7 +2146,7 @@ const app = {
   cfgOverrides: {}, cfg: makeConfig(),
   state: null, cam: null, layout: null,
   loop: null, input: null, audio: makeAudio(),
-  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], recoil: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
+  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
   shakeOn: true,
   vw: 1280, vh: 720, dpr: 1,
   lastT: null, animT: 0, endAt: 0, debug: false, hover: null,
@@ -2021,7 +2180,7 @@ function currentPresetObj(startCx, startCy) {
 }
 function resetFx() {
   const fx = app.fx;
-  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.recoil.clear();
+  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.sparks.length = 0; fx.recoil.clear(); fx.trails.clear();
   fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0; fx.holdHint = 0; fx.holdHintShown = false;
 }
 function beginRun(startCx, startCy) {
@@ -2212,33 +2371,49 @@ function burst(x, y, n, color, speed, size, life, delay, tri, dx, dy) {
   }
   if (app.fx.particles.length > 400) app.fx.particles.splice(0, app.fx.particles.length - 400);
 }
+// 방향성 조각: 발판이 나아가던 쪽으로 좁게 튄다(닿은 순간 바로 나온다)
+function spray(x, y, n, color, speed, size, life, dx, dy, spread) {
+  const base = Math.atan2(dy, dx);
+  for (let i = 0; i < n; i++) {
+    const a = base + (Math.random() - 0.5) * spread, s = speed * (0.55 + 0.45 * Math.random());
+    app.fx.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: life * (0.6 + 0.4 * Math.random()), size, color, delay: 0, tri: false, rot: a, vr: 0 });
+  }
+}
+// 타격 연출(p2-a2, V5-18): 효과 수를 늘리기보다 "닿은 순간"을 분명하게 한다.
+// 닿은 프레임에 바로: 닿은 자리의 번쩍임, 충격음, 나아가던 쪽으로 튀는 조각, 박힌 발판의 잔상. 정지 표현이 끝난 뒤: 고리와 처치 조각.
+// 살아남은 적은 밀렸다 돌아오며 부풀고(반동), 처치된 적은 흰 잔상으로 멈췄다가 부서진다. 모두 표시 전용이며 판정 위치·크기·시뮬레이션 시계는 그대로다.
 function onSimEvents(events) {
   const fx = app.fx, A = app.audio, c = app.cfg;
   const stopOf = (ms) => Math.min(80, Math.max(0, ms)) / 1000;      // 정지 표현은 0~80ms 범위
   for (const ev of events) {
     switch (ev.type) {
       case 'fire': sfxThrow(A, ev.mode); break;
-      case 'hit': {
-        const stop = stopOf(c.hitStopHitMs), er = app.state.enemies.find((e) => e.id === ev.id);
-        if (ev.enemy === 'heavy') sfxHitHeavy(A); else sfxHit(A);
-        fx.shake = Math.max(fx.shake, 0.6);
-        fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.14 });
-        const ix = ev.x - ev.dx * (er ? er.r : 0.3), iy = ev.y - ev.dy * (er ? er.r : 0.3);   // 맞은 쪽 가장자리
-        fx.ghosts.push({ x: ix, y: iy, age: 0, life: stop });
-        fx.rings.push({ x: ix, y: iy, age: -stop, life: 0.16, r0: 0.12, r1: 0.55, rgb: '255,235,215' });
-        burst(ix, iy, 5, '#ffd9c9', 3.2, 0.10, 0.22, stop, false, -ev.dx, -ev.dy);
-        break;
-      }
-      case 'kill': {
-        const multi = ev.chain >= 2, stop = stopOf(multi ? c.hitStopMultiMs : c.hitStopMs), col = ENEMY_COLOR[ev.enemy];
-        const r = ev.enemy === 'heavy' ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
-        sfxKill(A, ev.chain); fx.shake = 1;
-        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 잔상만 잠깐 멈춰 보인다
+      case 'hit': case 'kill': {
+        const kill = ev.type === 'kill', multi = kill && ev.chain >= 2, heavy = ev.enemy === 'heavy', col = ENEMY_COLOR[ev.enemy];
+        const stop = stopOf(kill ? (multi ? c.hitStopMultiMs : c.hitStopMs) : c.hitStopHitMs);
+        const r = heavy ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
+        // 닿은 자리: 발판 위치에서 적 쪽으로 발판 반경만큼(발판과 적의 겉이 만나는 곳). 적 중심보다 멀어지지 않게 한다
+        const ox = ev.x - ev.hx, oy = ev.y - ev.hy, od = Math.hypot(ox, oy), reach = Math.max(0, od - r);
+        const ix = od > 1e-6 ? ev.hx + ox / od * reach : ev.x, iy = od > 1e-6 ? ev.hy + oy / od * reach : ev.y;
+        if (kill) sfxKill(A, ev.chain); else if (heavy) sfxHitHeavy(A); else sfxHit(A);
+        fx.shake = Math.max(fx.shake, kill ? 1 : (heavy ? 0.85 : 0.7));
+        fx.sparks.push({ x: ix, y: iy, dx: ev.dx, dy: ev.dy, age: 0, life: kill ? 0.13 : 0.10, size: kill ? (multi ? 0.95 : 0.78) : (heavy ? 0.62 : 0.52), rgb: heavy && !kill ? '255,190,120' : '255,240,170' });
+        fx.ghosts.push({ x: ev.hx, y: ev.hy, age: 0, life: stop, mode: ev.mode, rot: ev.mode === 'pierce' ? Math.atan2(ev.dy, ev.dx) : 0.5 });
+        spray(ix, iy, kill ? 6 : 5, heavy && !kill ? '#d9c2a8' : '#fff3c4', kill ? 9 : 7.5, 0.085, 0.20, ev.dx, ev.dy, heavy && !kill ? 2.4 : 1.1);
+        if (!kill) {
+          fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.18, amp: heavy ? 0.14 : 0.30 });
+          fx.rings.push({ x: ix, y: iy, age: 0, life: 0.16, r0: 0.10, r1: heavy ? 0.75 : 0.55, rgb: heavy ? '255,200,150' : '255,235,215' });
+          break;
+        }
+        fx.recoil.delete(ev.id);
+        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 흰 잔상만 잠깐 멈춰 보인다
         fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.22, r0: r, r1: r + (multi ? 1.0 : 0.7), rgb: '255,200,170' });
-        burst(ev.x, ev.y, ev.enemy === 'heavy' ? 14 : 9, col[0], 5.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
+        burst(ev.x, ev.y, heavy ? 16 : 11, col[0], 6.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
         burst(ev.x, ev.y, 4, col[1], 3.4, r * 0.34, 0.36, stop, true, ev.dx, ev.dy);
-        burst(ev.x, ev.y, 4, '#ffffff', 2.6, 0.08, 0.24, stop, false);
-        if (multi) fx.texts.push({ x: ev.x, y: ev.y, text: '×' + ev.chain, age: 0, life: 0.8 });
+        if (multi) {                // 한 장으로 둘 이상: 금색 고리와 "×N"
+          fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.30, r0: r, r1: r + 1.5, rgb: '255,227,107' });
+          fx.texts.push({ x: ev.x, y: ev.y, text: '×' + ev.chain, age: 0, life: 0.8 });
+        }
         break;
       }
       case 'miss': burst(ev.x, ev.y, 4, '#a9c0d8', 2.0, 0.09, 0.22, 0); break;
@@ -2257,6 +2432,17 @@ function onSimEvents(events) {
     }
   }
 }
+// 회전 발판이 지나온 길을 기억한다(표시 전용). 발판이 끝난 뒤에도 꼬리가 잠깐 남았다 사라진다.
+function trackTrails(st) {
+  const fx = app.fx;
+  for (const tr of fx.trails.values()) tr.live = false;
+  for (const q of st.projectiles) {
+    if (!q.orbit) continue;
+    let tr = fx.trails.get(q.tileId);
+    if (!tr) { tr = { pts: [], life: 0.30, live: true }; fx.trails.set(q.tileId, tr); }
+    tr.live = true; tr.pts.push({ x: q.x, y: q.y, age: 0 });
+  }
+}
 function updateFx(dt) {
   const fx = app.fx;
   for (let i = fx.particles.length - 1; i >= 0; i--) {
@@ -2265,10 +2451,15 @@ function updateFx(dt) {
     q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.92; q.vy *= 0.92;
     if (q.age >= q.life) fx.particles.splice(i, 1);
   }
-  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts]) {
+  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts, fx.sparks]) {
     for (let i = list.length - 1; i >= 0; i--) { list[i].age += dt; if (list[i].age >= list[i].life) list.splice(i, 1); }
   }
   for (const [id, rc] of fx.recoil) { rc.age += dt; if (rc.age >= rc.life) fx.recoil.delete(id); }
+  for (const [id, tr] of fx.trails) {
+    for (const q of tr.pts) q.age += dt;
+    while (tr.pts.length && tr.pts[0].age >= tr.life) tr.pts.shift();
+    if (!tr.live && tr.pts.length === 0) fx.trails.delete(id);
+  }
   fx.hurtFlash = Math.max(0, fx.hurtFlash - dt / 0.35);
   fx.shake = Math.max(0, fx.shake - dt / 0.12);
   fx.holdHint = Math.max(0, fx.holdHint - dt);
@@ -2290,6 +2481,7 @@ function advance(frameDt) {
     const raw = inputPoll(I), w = cursorWorld();
     const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
     onSimEvents(events);
+    trackTrails(st);
     if (st.tick % 30 === 0 || st.over) {
       const v = checkInvariants(st);
       if (v.length) {
@@ -2394,7 +2586,7 @@ function boot() {
   ctx2d = canvasEl.getContext('2d');
   for (const id of ['menu', 'pause', 'result', 'btnStart', 'btnResume', 'btnPauseRestart', 'btnPauseEnd', 'btnPauseMenu',
     'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake']) dom[id] = document.getElementById(id);
-  dom.buildTag.textContent = 'P2-A 시험 빌드 · ' + BUILD_ID;
+  dom.buildTag.textContent = 'P2-A 조정 빌드 · ' + BUILD_ID;
   app.input = createInput(canvasEl, { onKey: onKeyGlobal, onMouseDown: onMouseDownGlobal, onBlur: pauseRun });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRun(); });
   window.addEventListener('resize', resizeStage);
@@ -2414,6 +2606,8 @@ function boot() {
     },
     // 자체 QA 전용: 화면 확인용 장면을 만들 때 적 하나를 지정한 자리에 둔다. 게임 화면에서는 쓸 수 없다.
     spawn(type, x, y) { const e = makeEnemy(app.state, type, x, y, 0, true); app.state.enemies.push(e); return e.id; },
+    // 자체 QA 전용: 효과음 하나를 소리 없이 계산해 크기(최댓값, 처음 0.25초의 평균 크기)를 잰다. 귀로 듣는 확인을 대신하지 않는다.
+    measureSfx,
   };
   window.requestAnimationFrame(appFrame);
 }

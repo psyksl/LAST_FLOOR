@@ -113,7 +113,8 @@ async function scBasics() {
   await L.moveTo(page, pcx + 0.5, pcy - 1.5); await L.waitTicks(page, 3);   // 설치 미리보기가 색을 가리지 않게 커서를 옮긴다
   const after = await pixelWorld(page, pcx + 1.5, pcy + 0.8);
   C.ok(h.hand === 'held' && h.floor === 399 && h.stats.harvestManual === 1, 'E 채취 → 보유 1, 발판 399');
-  C.ok(isFloorColor(before) && isDark(after), '화면에서도 그 칸이 구멍으로 바뀜', before + ' → ' + after);
+  // 채취 전에는 커서가 가리킨 그 칸이 채취 후보라 붉게 칠해져 있다(p2-a2)
+  C.ok(isRed(before) && isDark(after), '화면에서도 붉게 표시된 채취 후보 칸이 구멍으로 바뀜', before + ' → ' + after);
   await shot(page, 'basics_02_held');
 
   // 보유 중 E, 바닥 위 설치 시도 = 실패·보유 유지
@@ -135,6 +136,7 @@ async function scBasics() {
   await clickWorld(page, pcx + 1.5, pcy + 0.5, 'right'); await L.waitTicks(page, 3);
   h = await L.snap(page);
   C.ok(h.hand === 'empty' && h.floor === 400 && h.stats.places === 1, '원위치 설치 성공, 발판 400');
+  await L.moveTo(page, pcx + 0.5, pcy - 1.5); await L.waitTicks(page, 3);     // 방금 놓은 칸이 채취 후보(붉은색)로 칠해지지 않게 커서를 옮긴다
   const restored = await pixelWorld(page, pcx + 1.5, pcy + 0.8);
   C.ok(isFloorColor(restored), '화면에서도 발판이 복구됨', restored);
 
@@ -151,6 +153,7 @@ async function scBasics() {
   await shot(page, 'basics_05_place_preview');
   await clickWorld(page, qx + 1.5, qy + 0.5, 'right'); await L.waitTicks(page, 3);
   h = await L.snap(page);
+  await L.moveTo(page, qx + 0.5, qy - 1.5); await L.waitTicks(page, 3);
   const east = await pixelWorld(page, qx + 1.5, qy + 0.8), west = await pixelWorld(page, qx - 0.5, qy + 0.8);
   C.ok(h.hand === 'empty' && h.floor === 399 && h.stats.places === 2 && isFloorColor(east) && isDark(west), '다른 칸에 설치(동쪽 복구, 서쪽이 구멍)');
 
@@ -679,7 +682,7 @@ async function scFx() {
   const FR = L.ensureDir(path.join(SHOTS, 'fx_frames'));
   const fxState = (page) => page.evaluate(() => {
     const ap = window.__LF.app, st = ap.state, fx = ap.fx;
-    return { tick: st.tick, enemies: st.enemies.map((e) => ({ id: e.id, hp: e.hp, type: e.type })), proj: st.projectiles.length, ghosts: fx.ghosts.map((g) => ({ enemy: g.enemy || '', age: g.age, life: g.life })), rings: fx.rings.length, sparks: fx.sparks.length, trail: Array.from(fx.trails.values()).reduce((n, t) => n + t.pts.length, 0), py: st.player.y, calls: Object.assign({}, ap.audio.calls),
+    return { tick: st.tick, enemies: st.enemies.map((e) => ({ id: e.id, hp: e.hp, type: e.type })), proj: st.projectiles.length, ghosts: fx.ghosts.map((g) => ({ enemy: g.enemy || '', age: g.age, life: g.life })), rings: fx.rings.length, sparks: fx.sparks.length, trail: Array.from(fx.trails.values()).reduce((n, t) => n + t.pts.length, 0), py: st.player.y, pj: st.projectiles.map((q) => [q.x, q.y, q.k == null ? -1 : q.k]), calls: Object.assign({}, ap.audio.calls),
       recoil: fx.recoil.size, particles: fx.particles.length, waiting: fx.particles.filter((q) => q.delay > 0).length, texts: fx.texts.map((x) => x.text), shake: fx.shake, kills: st.stats.kills, hits: st.stats.hits, best: st.stats.bestMultiKill, px: st.player.x };
   });
   // 한 번 던지고, 맞는 프레임을 찾아 그 앞 2프레임부터 뒤 13프레임까지 같은 영역을 찍는다
@@ -780,6 +783,10 @@ async function scFx() {
     r = await throwAndCapture(page, 'c_spin_hits_four', aimS, regS, 46);
     const last = r.frames[r.frames.length - 1].f;
     C.ok(last.enemies.filter((e) => e.type === 'normal' && e.hp === 35).length === 4 && last.kills === 1 && last.proj === 0, '회전 1타: 내 둘레의 일반 적 넷이 각각 65 피해(HP 35), 네 번째에서 끝남', JSON.stringify(last.enemies));
+    // 날아가는 발판의 실제 위치가 명세의 나선(시험 쪽에서 따로 계산) 위에 있는가. 커서 좌표가 화면 픽셀로 반올림되므로 0.05칸까지 허용한다
+    let offPath = 0, onPath = 0;
+    for (const x of r.frames) for (const q of x.f.pj) { if (q[2] < 0) continue; const w = spiralPt(PP, aimS, q[2] / 45); if (Math.hypot(q[0] - w[0], q[1] - w[1]) > 0.05) offPath++; else onPath++; }
+    C.ok(onPath >= 20 && offPath === 0, '회전: 날아가는 발판의 위치가 프레임마다 명세의 나선 위에 있음(안내 점선과 같은 길)', '일치 ' + onPath + ' / 벗어남 ' + offPath);
     const maxTrail = Math.max(...r.frames.map((x) => x.f.trail));
     await adv(page, 20);
     const trailEnd = (await fxState(page)).trail;
@@ -792,6 +799,56 @@ async function scFx() {
     C.ok(txt.indexOf('×2') >= 0 && txt.indexOf('×3') >= 0 && txt.indexOf('×4') >= 0, '다중 처치 표시 ×2, ×3, ×4', Array.from(new Set(txt)).join(' '));
     C.ok(r.frames.every((x) => x.f.ghosts.every((g) => g.life <= 0.08 + 1e-9)), '정지 표현은 어느 프레임에서도 80ms를 넘지 않음');
     await s.browser.close(); C.ok(s.errors.length === 0 && s.blocked.length === 0, '타격 연출(회전 시작): 콘솔 오류 0', s.errors.join('|'));
+  }
+
+  // (바) 회전이 도는 중의 정지·재개, 다시 시작, 추락
+  {
+    const s2 = await L.open({ clock: true, query: Q({ auto: 1, mode: 'practice', mute: 1, skill: 'spin' }) });
+    const pg = s2.page;
+    await adv(pg, 6);
+    const st = () => pg.evaluate(() => { const ap = window.__LF.app, t = ap.state; return { ui: ap.ui, tick: t.tick, pj: t.projectiles.map((q) => q.k), ends: Object.assign({}, t.stats.spinEnds), trails: ap.fx.trails.size, sparks: ap.fx.sparks.length, ghosts: ap.fx.ghosts.length, floor: t.tiles.filter((z) => z.state === 'FLOOR').length, spent: t.tiles.filter((z) => z.state === 'SPENT').length, hand: t.hand.state, status: t.player.status, hp: t.player.hp, falls: t.stats.falls.length, hits: t.stats.hits, viol: ap.invariantViolations.slice() }; });
+    const eHarvest = async (wx, wy) => { await L.moveTo(pg, wx, wy); await adv(pg, 3); await pg.keyboard.press('KeyE'); await adv(pg, 16); };
+    await pg.keyboard.press('Digit2'); await adv(pg, 2);
+    await eHarvest(9.5, 8.5);
+    await L.moveTo(pg, 12.5, 9.5); await adv(pg, 3);
+    await pg.mouse.down(); await pg.mouse.up(); await adv(pg, 12);
+    let a = await st();
+    await pg.keyboard.press('Escape'); await adv(pg, 2);
+    const p1 = await st();
+    await adv(pg, 40);
+    const p2 = await st();
+    C.ok(a.pj.length === 1 && p1.ui === 'paused' && p2.tick === p1.tick && p2.pj[0] === p1.pj[0], '회전 중 정지: 멈춘 동안 발판이 나아가지 않음', JSON.stringify([p1.pj, p2.pj]));
+    await shot(pg, 'fx_g_spin_paused');
+    await pg.keyboard.press('Escape'); await adv(pg, 70);
+    a = await st();
+    C.ok(a.ui === 'playing' && a.pj.length === 0 && a.ends.time === 1 && a.trails === 0 && a.spent === 1, '재개하면 이어서 한 바퀴를 돌고 끝남(발판 1장 소모, 잔상 정리)', JSON.stringify(a.ends));
+    // 도는 중에 다시 시작(R): 새 런에는 발판·잔상·섬광이 남지 않는다
+    await eHarvest(10.5, 8.5);
+    await L.moveTo(pg, 12.5, 9.5); await adv(pg, 3);
+    await pg.mouse.down(); await pg.mouse.up(); await adv(pg, 12);
+    await pg.keyboard.press('Escape'); await adv(pg, 2);
+    await pg.keyboard.press('KeyR'); await adv(pg, 4);
+    a = await st();
+    C.ok(a.ui === 'playing' && a.pj.length === 0 && a.trails === 0 && a.sparks === 0 && a.ghosts === 0 && a.floor === 400 && a.spent === 0, '회전 중 정지 → 다시 시작(R): 새 런에 발판·잔상·섬광이 남지 않음', JSON.stringify(a));
+    // 도는 중에 구멍으로 걸어 들어가 추락: 회전만 끝나고 발판은 평소대로 소모, 복귀한 뒤 남은 발판이 없다
+    await pg.keyboard.press('Digit2'); await adv(pg, 2);
+    await eHarvest(8.5, 9.5);                                  // 왼쪽 칸을 들어 구멍을 만든다
+    await L.moveTo(pg, 2.5, 9.5); await adv(pg, 3);
+    await pg.mouse.down(); await pg.mouse.up(); await adv(pg, 60);       // 그 발판은 일반 방식이 아니라 회전으로 왼쪽에 쏜다(적 없음)
+    const base = await st();
+    await eHarvest(9.5, 8.5);
+    await stage(pg, [['heavy', 12.6, 9.5]]);
+    await L.moveTo(pg, 12.5, 9.5); await adv(pg, 3);
+    await pg.mouse.down(); await pg.mouse.up(); await adv(pg, 2);
+    await pg.keyboard.down('KeyA');
+    let fell = null;
+    for (let i = 0; i < 60 && !fell; i++) { await adv(pg, 1); const z = await st(); if (z.falls > base.falls) fell = z; }
+    await pg.keyboard.up('KeyA');
+    C.ok(!!fell && fell.pj.length === 0 && fell.ends.fall === 1 && fell.spent === base.spent + 1, '회전 중 추락이 확정되면 회전이 끝남(끝난 이유: 추락, 발판 1장 소모)', fell ? JSON.stringify(fell.ends) : '추락 없음');
+    await adv(pg, 120);
+    a = await st();
+    C.ok(a.status === 'alive' && a.pj.length === 0 && a.hits === (fell ? fell.hits : -1) && a.viol.length === 0, '복귀한 뒤: 남은 회전 발판 없음, 추가 피해 없음, 자체 검사 위반 0', JSON.stringify({ status: a.status, hits: a.hits }));
+    await s2.browser.close(); C.ok(s2.errors.length === 0 && s2.blocked.length === 0, '회전 중 정지·다시 시작·추락: 콘솔 오류 0', s2.errors.join('|'));
   }
 
   // (마) 관통: 한 줄로 선 고속 적 넷을 한 장으로 처치, 일반 적은 75 → 70 → 65 → 60
