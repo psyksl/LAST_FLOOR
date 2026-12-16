@@ -8,14 +8,14 @@ import { isFloor } from './sim/grid.js';
 import { makeLoop, consumeFrame, loopAlpha } from './loop.js';
 import { makeCamera, screenToWorld, worldToScreen, hudLayout, pointInRects } from './render/camera.js';
 import { drawWorld, drawHud, drawStartPick, HINT_TEXT, MODE_NAME, ENEMY_COLOR } from './render/draw.js';
-import { makeAudio, audioUnlock, sfxThrow, sfxHit, sfxHitHeavy, sfxKill, sfxFall, sfxHarvest, sfxPlace, sfxHurt, sfxSwitch } from './render/audio.js';
+import { makeAudio, audioUnlock, sfxThrow, sfxHit, sfxHitHeavy, sfxKill, sfxFall, sfxHarvest, sfxPlace, sfxHurt, sfxSwitch, measureSfx } from './render/audio.js';
 import { createInput, inputClear, inputPoll } from './input/input.js';
 
 const RESULT_TITLE = { time: '90초 완주', hp: '패배 · HP 0', fall: '패배 · 추락', '': '중단' };
 const OPTION_HELP = {
   mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락, 공격 방식을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 30초부터 고속 적, 60초부터 중장갑 적이 섞입니다. 90초를 버티면 완주입니다.' },
   startSkill: {
-    spin: '일반(1번) + 회전(2번). 회전은 폭이 넓어 뭉친 적 여럿을 한 번에 맞힙니다. 피해 65, 최대 4마리, 사거리 7칸.',
+    spin: '일반(1번) + 회전(2번). 회전은 쏜 방향에서 시작해 내 주위를 시계 방향으로 한 바퀴 돌며 바깥으로 넓어집니다(약 2.7칸까지, 0.75초). 가까이 붙은 적을 걷어 냅니다. 피해 65, 최대 4마리.',
     pierce: '일반(1번) + 관통(4번). 관통은 좁지만 멀리 가고 줄지어 선 적을 꿰뚫습니다. 피해 75→70→65→60, 최대 4마리, 사거리 10칸.',
   },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
@@ -27,7 +27,7 @@ const app = {
   cfgOverrides: {}, cfg: makeConfig(),
   state: null, cam: null, layout: null,
   loop: null, input: null, audio: makeAudio(),
-  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], recoil: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
+  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
   shakeOn: true,
   vw: 1280, vh: 720, dpr: 1,
   lastT: null, animT: 0, endAt: 0, debug: false, hover: null,
@@ -61,7 +61,7 @@ function currentPresetObj(startCx, startCy) {
 }
 function resetFx() {
   const fx = app.fx;
-  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.recoil.clear();
+  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.sparks.length = 0; fx.recoil.clear(); fx.trails.clear();
   fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0; fx.holdHint = 0; fx.holdHintShown = false;
 }
 function beginRun(startCx, startCy) {
@@ -252,33 +252,49 @@ function burst(x, y, n, color, speed, size, life, delay, tri, dx, dy) {
   }
   if (app.fx.particles.length > 400) app.fx.particles.splice(0, app.fx.particles.length - 400);
 }
+// 방향성 조각: 발판이 나아가던 쪽으로 좁게 튄다(닿은 순간 바로 나온다)
+function spray(x, y, n, color, speed, size, life, dx, dy, spread) {
+  const base = Math.atan2(dy, dx);
+  for (let i = 0; i < n; i++) {
+    const a = base + (Math.random() - 0.5) * spread, s = speed * (0.55 + 0.45 * Math.random());
+    app.fx.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: life * (0.6 + 0.4 * Math.random()), size, color, delay: 0, tri: false, rot: a, vr: 0 });
+  }
+}
+// 타격 연출(p2-a2, V5-18): 효과 수를 늘리기보다 "닿은 순간"을 분명하게 한다.
+// 닿은 프레임에 바로: 닿은 자리의 번쩍임, 충격음, 나아가던 쪽으로 튀는 조각, 박힌 발판의 잔상. 정지 표현이 끝난 뒤: 고리와 처치 조각.
+// 살아남은 적은 밀렸다 돌아오며 부풀고(반동), 처치된 적은 흰 잔상으로 멈췄다가 부서진다. 모두 표시 전용이며 판정 위치·크기·시뮬레이션 시계는 그대로다.
 function onSimEvents(events) {
   const fx = app.fx, A = app.audio, c = app.cfg;
   const stopOf = (ms) => Math.min(80, Math.max(0, ms)) / 1000;      // 정지 표현은 0~80ms 범위
   for (const ev of events) {
     switch (ev.type) {
       case 'fire': sfxThrow(A, ev.mode); break;
-      case 'hit': {
-        const stop = stopOf(c.hitStopHitMs), er = app.state.enemies.find((e) => e.id === ev.id);
-        if (ev.enemy === 'heavy') sfxHitHeavy(A); else sfxHit(A);
-        fx.shake = Math.max(fx.shake, 0.6);
-        fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.14 });
-        const ix = ev.x - ev.dx * (er ? er.r : 0.3), iy = ev.y - ev.dy * (er ? er.r : 0.3);   // 맞은 쪽 가장자리
-        fx.ghosts.push({ x: ix, y: iy, age: 0, life: stop });
-        fx.rings.push({ x: ix, y: iy, age: -stop, life: 0.16, r0: 0.12, r1: 0.55, rgb: '255,235,215' });
-        burst(ix, iy, 5, '#ffd9c9', 3.2, 0.10, 0.22, stop, false, -ev.dx, -ev.dy);
-        break;
-      }
-      case 'kill': {
-        const multi = ev.chain >= 2, stop = stopOf(multi ? c.hitStopMultiMs : c.hitStopMs), col = ENEMY_COLOR[ev.enemy];
-        const r = ev.enemy === 'heavy' ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
-        sfxKill(A, ev.chain); fx.shake = 1;
-        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 잔상만 잠깐 멈춰 보인다
+      case 'hit': case 'kill': {
+        const kill = ev.type === 'kill', multi = kill && ev.chain >= 2, heavy = ev.enemy === 'heavy', col = ENEMY_COLOR[ev.enemy];
+        const stop = stopOf(kill ? (multi ? c.hitStopMultiMs : c.hitStopMs) : c.hitStopHitMs);
+        const r = heavy ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
+        // 닿은 자리: 발판 위치에서 적 쪽으로 발판 반경만큼(발판과 적의 겉이 만나는 곳). 적 중심보다 멀어지지 않게 한다
+        const ox = ev.x - ev.hx, oy = ev.y - ev.hy, od = Math.hypot(ox, oy), reach = Math.max(0, od - r);
+        const ix = od > 1e-6 ? ev.hx + ox / od * reach : ev.x, iy = od > 1e-6 ? ev.hy + oy / od * reach : ev.y;
+        if (kill) sfxKill(A, ev.chain); else if (heavy) sfxHitHeavy(A); else sfxHit(A);
+        fx.shake = Math.max(fx.shake, kill ? 1 : (heavy ? 0.85 : 0.7));
+        fx.sparks.push({ x: ix, y: iy, dx: ev.dx, dy: ev.dy, age: 0, life: kill ? 0.13 : 0.10, size: kill ? (multi ? 0.95 : 0.78) : (heavy ? 0.62 : 0.52), rgb: heavy && !kill ? '255,190,120' : '255,240,170' });
+        fx.ghosts.push({ x: ev.hx, y: ev.hy, age: 0, life: stop, mode: ev.mode, rot: ev.mode === 'pierce' ? Math.atan2(ev.dy, ev.dx) : 0.5 });
+        spray(ix, iy, kill ? 6 : 5, heavy && !kill ? '#d9c2a8' : '#fff3c4', kill ? 9 : 7.5, 0.085, 0.20, ev.dx, ev.dy, heavy && !kill ? 2.4 : 1.1);
+        if (!kill) {
+          fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.18, amp: heavy ? 0.14 : 0.30 });
+          fx.rings.push({ x: ix, y: iy, age: 0, life: 0.16, r0: 0.10, r1: heavy ? 0.75 : 0.55, rgb: heavy ? '255,200,150' : '255,235,215' });
+          break;
+        }
+        fx.recoil.delete(ev.id);
+        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 흰 잔상만 잠깐 멈춰 보인다
         fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.22, r0: r, r1: r + (multi ? 1.0 : 0.7), rgb: '255,200,170' });
-        burst(ev.x, ev.y, ev.enemy === 'heavy' ? 14 : 9, col[0], 5.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
+        burst(ev.x, ev.y, heavy ? 14 : 9, col[0], 5.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
         burst(ev.x, ev.y, 4, col[1], 3.4, r * 0.34, 0.36, stop, true, ev.dx, ev.dy);
-        burst(ev.x, ev.y, 4, '#ffffff', 2.6, 0.08, 0.24, stop, false);
-        if (multi) fx.texts.push({ x: ev.x, y: ev.y, text: '×' + ev.chain, age: 0, life: 0.8 });
+        if (multi) {                // 한 장으로 둘 이상: 금색 고리와 "×N"
+          fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.30, r0: r, r1: r + 1.5, rgb: '255,227,107' });
+          fx.texts.push({ x: ev.x, y: ev.y, text: '×' + ev.chain, age: 0, life: 0.8 });
+        }
         break;
       }
       case 'miss': burst(ev.x, ev.y, 4, '#a9c0d8', 2.0, 0.09, 0.22, 0); break;
@@ -297,6 +313,17 @@ function onSimEvents(events) {
     }
   }
 }
+// 회전 발판이 지나온 길을 기억한다(표시 전용). 발판이 끝난 뒤에도 꼬리가 잠깐 남았다 사라진다.
+function trackTrails(st) {
+  const fx = app.fx;
+  for (const tr of fx.trails.values()) tr.live = false;
+  for (const q of st.projectiles) {
+    if (!q.orbit) continue;
+    let tr = fx.trails.get(q.tileId);
+    if (!tr) { tr = { pts: [], life: 0.30, live: true }; fx.trails.set(q.tileId, tr); }
+    tr.live = true; tr.pts.push({ x: q.x, y: q.y, age: 0 });
+  }
+}
 function updateFx(dt) {
   const fx = app.fx;
   for (let i = fx.particles.length - 1; i >= 0; i--) {
@@ -305,10 +332,15 @@ function updateFx(dt) {
     q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.92; q.vy *= 0.92;
     if (q.age >= q.life) fx.particles.splice(i, 1);
   }
-  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts]) {
+  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts, fx.sparks]) {
     for (let i = list.length - 1; i >= 0; i--) { list[i].age += dt; if (list[i].age >= list[i].life) list.splice(i, 1); }
   }
   for (const [id, rc] of fx.recoil) { rc.age += dt; if (rc.age >= rc.life) fx.recoil.delete(id); }
+  for (const [id, tr] of fx.trails) {
+    for (const q of tr.pts) q.age += dt;
+    while (tr.pts.length && tr.pts[0].age >= tr.life) tr.pts.shift();
+    if (!tr.live && tr.pts.length === 0) fx.trails.delete(id);
+  }
   fx.hurtFlash = Math.max(0, fx.hurtFlash - dt / 0.35);
   fx.shake = Math.max(0, fx.shake - dt / 0.12);
   fx.holdHint = Math.max(0, fx.holdHint - dt);
@@ -330,6 +362,7 @@ function advance(frameDt) {
     const raw = inputPoll(I), w = cursorWorld();
     const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
     onSimEvents(events);
+    trackTrails(st);
     if (st.tick % 30 === 0 || st.over) {
       const v = checkInvariants(st);
       if (v.length) {
@@ -434,7 +467,7 @@ function boot() {
   ctx2d = canvasEl.getContext('2d');
   for (const id of ['menu', 'pause', 'result', 'btnStart', 'btnResume', 'btnPauseRestart', 'btnPauseEnd', 'btnPauseMenu',
     'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake']) dom[id] = document.getElementById(id);
-  dom.buildTag.textContent = 'P2-A 시험 빌드 · ' + BUILD_ID;
+  dom.buildTag.textContent = 'P2-A 조정 빌드 · ' + BUILD_ID;
   app.input = createInput(canvasEl, { onKey: onKeyGlobal, onMouseDown: onMouseDownGlobal, onBlur: pauseRun });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRun(); });
   window.addEventListener('resize', resizeStage);
@@ -454,6 +487,8 @@ function boot() {
     },
     // 자체 QA 전용: 화면 확인용 장면을 만들 때 적 하나를 지정한 자리에 둔다. 게임 화면에서는 쓸 수 없다.
     spawn(type, x, y) { const e = makeEnemy(app.state, type, x, y, 0, true); app.state.enemies.push(e); return e.id; },
+    // 자체 QA 전용: 효과음 하나를 소리 없이 계산해 크기(최댓값, 처음 0.25초의 평균 크기)를 잰다. 귀로 듣는 확인을 대신하지 않는다.
+    measureSfx,
   };
   window.requestAnimationFrame(appFrame);
 }

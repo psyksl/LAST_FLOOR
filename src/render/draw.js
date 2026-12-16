@@ -1,14 +1,14 @@
 // Canvas 그리기. 상태를 읽기만 한다. 연출(들어 올림, 부양, 낙하)은 여기에서만 처리하고 판정에 영향이 없다.
 import { HOLE, isFloor } from '../sim/grid.js';
 import { activeWarnings } from '../sim/step.js';
-import { modeSpec, SLOT_MODES } from '../sim/rules.js';
+import { modeSpec, SLOT_MODES, spinPreviewPath } from '../sim/rules.js';
 import { worldToScreen, visibleRect, minimapViewport, minimapPoint, warnArrowPos } from './camera.js';
 
 const FONT = '"Segoe UI","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","WenQuanYi Zen Hei",sans-serif';
 const COLOR = {
   abyss: '#05070b', wall: '#1a212b', wallEdge: '#3b4758',
   floorA: '#34485f', floorB: '#2e4157', floorLine: '#516b88', floorSide: '#16202c',
-  green: '#42C77A', red: '#E55757', amber: '#ffb84d',
+  green: '#42C77A', red: '#E55757', amber: '#ffb84d', cand: 'rgba(222,44,56,0.95)', candLine: 'rgba(255,150,150,0.95)',
   player: '#f4f7fb', accent: '#4fb3ff', enemy: '#ff6a4d', enemyCore: '#57160e',
   tile: '#a9c0d8', tileEdge: '#e6eef7', panel: 'rgba(8,12,18,0.72)', text: '#e8eef5', dim: '#93a1b2',
 };
@@ -125,17 +125,11 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.strokeRect(sx + inset, sy + inset - lift, sc - inset * 2, sc - inset * 2);
   }
 
-  // 채취 후보 강조: 굵은 테두리(칸의 8%) + 네 모서리 꺾쇠 + 옅은 채움. 깜빡이지 않는다.
+  // 채취 후보: 그 칸의 발판 표면을 붉은 불투명 색으로 칠한다(칸 사이 틈은 그대로). 굵은 테두리와 꺾쇠는 없다(V5-18). 깜빡이지 않는다.
   if (state.candidate) {
-    const c = state.candidate, sx = W(c.cx), sy = H(c.cy), lw = Math.max(2, sc * 0.08), o = lw / 2, L = sc * 0.30;
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fillRect(sx + o, sy + o, sc - lw, sc - lw);
-    ctx.strokeStyle = 'rgba(255,255,255,0.80)'; ctx.lineWidth = lw; ctx.strokeRect(sx + o, sy + o, sc - lw, sc - lw);
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = lw * 1.6; ctx.lineCap = 'square';
-    ctx.beginPath();
-    for (const [ax, ay, dx, dy] of [[sx, sy, 1, 1], [sx + sc, sy, -1, 1], [sx, sy + sc, 1, -1], [sx + sc, sy + sc, -1, -1]]) {
-      ctx.moveTo(ax + dx * L, ay + dy * o); ctx.lineTo(ax + dx * o, ay + dy * o); ctx.lineTo(ax + dx * o, ay + dy * L);
-    }
-    ctx.stroke(); ctx.lineCap = 'butt';
+    const c = state.candidate, sx = W(c.cx), sy = H(c.cy);
+    ctx.fillStyle = COLOR.cand; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    ctx.fillStyle = COLOR.candLine; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, Math.max(1, sc * 0.035));
   }
   // 채취·설치 사거리(칸 중심이 이 원 안에 있어야 한다)
   if (p.status === 'alive' && h.state !== 'harvesting') {
@@ -143,27 +137,38 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = Math.max(1, sc * 0.02);
     ctx.beginPath(); ctx.arc(W(rx), H(ry), cfg.harvestRange * sc, 0, Math.PI * 2); ctx.stroke();
   }
-  // 설치 미리보기: 가능 = 초록 채움과 놓일 발판 윤곽, 불가 = 빨간 테두리와 X (색과 모양 둘 다 다르다)
-  if (state.placePreview) {
-    const c = state.placePreview, sx = W(c.cx), sy = H(c.cy), lw = Math.max(2, sc * 0.05);
-    ctx.lineWidth = lw;
-    if (c.ok) {
-      ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
-    } else {
-      ctx.fillStyle = 'rgba(229,87,87,0.14)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.strokeStyle = COLOR.red; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
-      ctx.beginPath(); ctx.moveTo(sx + sc * 0.28, sy + sc * 0.28); ctx.lineTo(sx + sc * 0.72, sy + sc * 0.72);
-      ctx.moveTo(sx + sc * 0.72, sy + sc * 0.28); ctx.lineTo(sx + sc * 0.28, sy + sc * 0.72); ctx.stroke();
-    }
+  // 설치 미리보기: 설치할 수 있는 구멍에만 옅은 녹색으로 표시한다. 설치할 수 없는 구멍에는 아무것도 그리지 않는다(V5-18).
+  if (state.placePreview && state.placePreview.ok) {
+    const c = state.placePreview, sx = W(c.cx), sy = H(c.cy);
+    ctx.lineWidth = Math.max(2, sc * 0.05);
+    ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
+    ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
   }
 
   const ppx = lerp(p.px, p.x, alpha), ppy = lerp(p.py, p.y, alpha);
 
   // 조준선: 빈손이면 없다. 채취하는 동안 서서히 나타나고, 들고 있으면 현재 공격 방식의 폭과 사거리로 그린다.
   const aimA = h.state === 'held' ? 1 : (h.state === 'harvesting' ? Math.min(1, Math.max(0, (state.time - h.t0) / cfg.harvestTime)) : 0);
-  if (p.status === 'alive' && aimA > 0) {
+  if (p.status === 'alive' && aimA > 0 && state.mode === 'spin') {
+    // 회전(나선): 직선 띠가 아니라 발판 중심이 지나갈 길을 얇은 점선으로 보여 준다. 시작 자리에는 발판 크기의 원, 길 중간과 끝에는 도는 방향 화살촉.
+    // 한꺼번에 전부 때리는 공격으로 보이지 않게 면을 칠하지 않는다. 맵 밖으로 나가는 곳에서 끊긴다(실제 발판도 거기서 끝난다).
+    const spec = modeSpec(cfg, 'spin'), rgb = MODE_RGB.spin, pts = spinPreviewPath(cfg, ppx, ppy, p.aimX, p.aimY), n = pts.length;
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.62 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1.5, sc * 0.035);
+    ctx.setLineDash([sc * 0.20, sc * 0.13]);
+    ctx.beginPath(); ctx.moveTo(W(pts[0].x), H(pts[0].y));
+    for (let i = 1; i < n; i++) ctx.lineTo(W(pts[i].x), H(pts[i].y));
+    ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(' + rgb + ',' + (0.80 * aimA).toFixed(3) + ')';
+    for (const i of [Math.floor(n * 0.5), n - 1]) {
+      if (i < 2) continue;
+      const a = Math.atan2(pts[i].y - pts[i - 2].y, pts[i].x - pts[i - 2].x), hx = W(pts[i].x), hy = H(pts[i].y), L = sc * 0.26;
+      ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * L * 0.6, hy + Math.sin(a) * L * 0.6);
+      ctx.lineTo(hx + Math.cos(a + 2.5) * L, hy + Math.sin(a + 2.5) * L); ctx.lineTo(hx + Math.cos(a - 2.5) * L, hy + Math.sin(a - 2.5) * L); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(' + rgb + ',' + (0.12 * aimA).toFixed(3) + ')'; ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.70 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * 0.025);
+    ctx.beginPath(); ctx.arc(W(pts[0].x), H(pts[0].y), spec.radius * sc, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (p.status === 'alive' && aimA > 0) {
     const spec = modeSpec(cfg, state.mode), rgb = MODE_RGB[state.mode];
     const ax = p.aimX, ay = p.aimY, nx = -ay * spec.radius, ny = ax * spec.radius, ex = ppx + ax * spec.range, ey = ppy + ay * spec.range;
     ctx.fillStyle = 'rgba(' + rgb + ',' + (0.09 * aimA).toFixed(3) + ')';
@@ -176,13 +181,27 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.setLineDash([]);
   }
 
-  // 적: 종류마다 모양이 다르다. 맞으면 맞은 방향으로 살짝 밀려 보였다 돌아온다(표시만. 판정 위치는 그대로다).
+  // 회전 발판이 지나온 길(잔상). 적보다 먼저 그려 적을 가리지 않는다. 머리 쪽이 진하고 꼬리로 갈수록 옅고 가늘다.
+  for (const [id, tr] of fx.trails) {
+    const q = tr.live ? state.projectiles.find((z) => z.tileId === id) : null, pts = tr.pts.slice();
+    if (q) pts.push({ x: lerp(q.px, q.x, alpha), y: lerp(q.py, q.y, alpha), age: 0 });
+    ctx.lineCap = 'round';
+    for (let i = 1; i < pts.length; i++) {
+      const k = Math.max(0, 1 - pts[i].age / tr.life);
+      if (k <= 0) continue;
+      ctx.strokeStyle = 'rgba(' + MODE_RGB.spin + ',' + (0.55 * k * k).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * (0.08 + 0.34 * k));
+      ctx.beginPath(); ctx.moveTo(W(pts[i - 1].x), H(pts[i - 1].y)); ctx.lineTo(W(pts[i].x), H(pts[i].y)); ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  }
+
+  // 적: 종류마다 모양이 다르다. 맞으면 맞은 방향으로 밀려 보였다 돌아오고 잠깐 부풀었다 줄어든다(표시만. 판정 위치와 크기는 그대로다).
   for (const e of state.enemies) {
-    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha);
+    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha), puff = 1;
     const rc = fx.recoil.get(e.id);
-    if (rc) { const k = 0.16 * Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * k; ey += rc.dy * k; }
-    const r = e.r, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
-    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = state.time - e.hitAt < 0.09;
+    if (rc) { const k = Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * rc.amp * k; ey += rc.dy * rc.amp * k; puff = 1 + 0.16 * k; }
+    const r = e.r * puff, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
+    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = state.time - e.hitAt < 0.11;
     if (e.type === 'fast') {       // 긴 꼬리 빛(이동 반대 방향)
       const vx = e.x - e.px, vy = e.y - e.py, vl = Math.hypot(vx, vy);
       if (vl > 1e-6) {
@@ -209,12 +228,14 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
   // 날아가는 발판: 방식마다 모양과 꼬리가 다르다(일반 네모, 회전 도는 바람개비, 관통 길고 가는 창). 크기는 판정 반경을 따른다.
   for (const q of state.projectiles) {
     const qx = lerp(q.px, q.x, alpha), qy = lerp(q.py, q.y, alpha), rgb = MODE_RGB[q.mode];
-    const tl = Math.min(q.mode === 'pierce' ? 2.6 : (q.mode === 'spin' ? 0.9 : 1.2), q.dist);
-    const g2 = ctx.createLinearGradient(W(qx), H(qy), W(qx - q.dx * tl), H(qy - q.dy * tl));
-    g2.addColorStop(0, 'rgba(' + rgb + ',0.55)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
-    ctx.strokeStyle = g2; ctx.lineWidth = sc * q.radius * (q.mode === 'spin' ? 1.7 : 1.1); ctx.lineCap = 'round';
-    if (tl > 0.01) { ctx.beginPath(); ctx.moveTo(W(qx - q.dx * tl), H(qy - q.dy * tl)); ctx.lineTo(W(qx), H(qy)); ctx.stroke(); }
-    ctx.lineCap = 'butt';
+    const tl = q.orbit ? 0 : Math.min(q.mode === 'pierce' ? 2.6 : 1.2, q.dist);   // 회전의 꼬리는 위에서 지나온 길로 그린다
+    if (tl > 0.01) {
+      const g2 = ctx.createLinearGradient(W(qx), H(qy), W(qx - q.dx * tl), H(qy - q.dy * tl));
+      g2.addColorStop(0, 'rgba(' + rgb + ',0.55)'); g2.addColorStop(1, 'rgba(' + rgb + ',0)');
+      ctx.strokeStyle = g2; ctx.lineWidth = sc * q.radius * 1.1; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(W(qx - q.dx * tl), H(qy - q.dy * tl)); ctx.lineTo(W(qx), H(qy)); ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
     ctx.save(); ctx.translate(W(qx), H(qy));
     if (q.mode === 'pierce') ctx.rotate(Math.atan2(q.dy, q.dx)); else ctx.rotate((state.time - q.bornAt) * (q.mode === 'spin' ? 30 : 12));
     if (q.mode === 'spin') { ctx.strokeStyle = 'rgba(' + rgb + ',0.45)'; ctx.lineWidth = Math.max(1, sc * 0.03); ctx.beginPath(); ctx.arc(0, 0, q.radius * sc, 0, Math.PI * 1.5); ctx.stroke(); }
@@ -275,13 +296,25 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
   // 살아 있는 적, 플레이어, 구멍, 날아가는 발판은 언제나 실제 위치에 그린다.
   for (const gh of fx.ghosts) {
     ctx.fillStyle = '#ffffff';
-    if (gh.enemy) { enemyPath(ctx, gh.enemy, W(gh.x), H(gh.y - 0.10), gh.r * 1.08 * sc); ctx.fill(); }
-    else {
-      ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(0.6);
-      ctx.fillRect(-sc * 0.22, -sc * 0.035, sc * 0.44, sc * 0.07); ctx.fillRect(-sc * 0.035, -sc * 0.22, sc * 0.07, sc * 0.44);
+    if (gh.enemy) { enemyPath(ctx, gh.enemy, W(gh.x), H(gh.y - 0.10), gh.r * 1.15 * sc); ctx.fill(); }
+    else {                         // 닿은 자리에 박힌 발판(흰색)
+      ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(gh.rot);
+      modeShape(ctx, gh.mode, sc * (gh.mode === 'spin' ? 0.57 : (gh.mode === 'pierce' ? 0.52 : 0.5)), '255,255,255', Math.max(1, sc * 0.03));
       ctx.restore();
     }
   }
+  // 충돌 번쩍임: 발판이 적에 닿은 바로 그 자리에서, 닿은 프레임부터. 흰 속 + 색 테두리의 마름모꼴 섬광이 나아가던 방향으로 길게 퍼진다.
+  for (const sp of fx.sparks) {
+    const t = sp.age / sp.life, k = 1 - t, L = sp.size * (0.55 + 0.75 * t) * sc, w = sp.size * 0.42 * k * sc, a = Math.atan2(sp.dy, sp.dx);
+    ctx.save(); ctx.translate(W(sp.x), H(sp.y)); ctx.rotate(a); ctx.globalAlpha = Math.min(1, k * 1.6);
+    for (const [len, wid, col] of [[L * 1.25, w * 1.35, 'rgb(' + sp.rgb + ')'], [L, w * 0.8, '#ffffff']]) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(len * 1.25, 0); ctx.lineTo(0, -wid); ctx.lineTo(-len * 0.55, 0); ctx.lineTo(0, wid); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, -len * 0.8); ctx.lineTo(wid * 0.7, 0); ctx.lineTo(0, len * 0.8); ctx.lineTo(-wid * 0.7, 0); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
   // 충격 고리
   for (const rg of fx.rings) {
     if (rg.age < 0) continue;
@@ -308,7 +341,7 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
   for (const tx of fx.texts) {
     const t = tx.age / tx.life;
     ctx.globalAlpha = Math.max(0, 1 - t * t);
-    setFont(ctx, sc * 0.42 * (1 + 0.5 * Math.max(0, 1 - tx.age / 0.12)), true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    setFont(ctx, sc * 0.50 * (1 + 0.7 * Math.max(0, 1 - tx.age / 0.12)), true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineWidth = Math.max(2, sc * 0.06); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
     ctx.fillStyle = '#ffe36b'; ctx.fillText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
   }

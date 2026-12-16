@@ -41,6 +41,7 @@ export function checkInvariants(state) {
   for (const q of state.projectiles) {
     if (q.hitIds.length > q.maxHits || new Set(q.hitIds).size !== q.hitIds.length) v.push('projectile hit count/duplicate');
     if (state.tiles[q.tileId].state !== 'IN_FLIGHT') v.push('projectile tile not IN_FLIGHT');
+    if (q.orbit && !(q.k >= 0 && q.k < q.orbit.ticks)) v.push('spin past its turn');
   }
   if (!state.owned[state.mode]) v.push('current mode not owned ' + state.mode);
   if (state.stats.maxEnemySpeed >= cfg.playerSpeed - 1e-9) v.push('enemy speed >= player speed');
@@ -121,6 +122,7 @@ export function buildSummary(state, buildId) {
     '방식별: ' + modeLine('normal'),
     '        ' + modeLine('spin'),
     '        ' + modeLine('pierce'),
+  ].concat(state.owned.spin ? ['회전이 끝난 이유: 네 번째 명중 ' + s.spinEnds.hits + ' · 한 바퀴 ' + s.spinEnds.time + ' · 맵 밖 ' + s.spinEnds.out + ' · 추락 ' + s.spinEnds.fall] : [], [
     '채취 ' + (s.harvestManual + s.harvestAuto) + ' (정밀 ' + s.harvestManual + ', 자동 ' + s.harvestAuto + ')' +
       ' / 실패 ' + fmtCounts(s.harvestFails) + ' / 취소 ' + fmtCounts(s.harvestCancels),
     '설치 ' + s.places + ' / 설치 실패 ' + fmtCounts(s.placeFails) + ' / 되돌린 채취 ' + s.undoneHarvests,
@@ -135,6 +137,6 @@ export function buildSummary(state, buildId) {
     '실측 속도(칸/초): 플레이어 최대 ' + s.maxPlayerSpeed.toFixed(2) + ' / 적 최대 ' + s.maxEnemySpeed.toFixed(2),
     '적이 구멍 위에 있던 시간 비율 ' + (s.enemyTicks > 0 ? (100 * s.enemyHoleTicks / s.enemyTicks).toFixed(1) + '%' : '-') +
       ' / 자원 고갈 상태 ' + (s.exhaustedTicks / cfg.tickHz).toFixed(1) + '초',
-  ];
+  ]);
   return lines.join('\n');
 }

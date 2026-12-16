@@ -57,6 +57,22 @@ function finish(s, C) {
   return C;
 }
 const Q = (o) => Object.keys(o).map((k) => k + '=' + o[k]).join('&');
+// 회전(나선) 궤적 위의 점. 시험 쪽에서 명세 값으로 따로 계산한다(게임 코드의 함수를 부르지 않는다):
+// 겨눈 방향에서 시작해 화면에서 시계 방향으로 한 바퀴, 반경 0.7 → 2.7칸. f = 0(시작) ~ 1(끝)
+function spiralPt(P, aim, f, dir) {
+  const a0 = Math.atan2(aim[1] - P.y, aim[0] - P.x), a = a0 + (dir || 1) * Math.PI * 2 * f, r = 0.7 + 2.0 * f;
+  return [P.x + Math.cos(a) * r, P.y + Math.sin(a) * r];
+}
+// 월드 좌표의 가로 한 줄(wx0~wx1, 높이 wy)을 화면 픽셀 단위로 읽는다
+function rowColors(page, wy, wx0, wx1) {
+  return page.evaluate(([y, x0, x1]) => {
+    const ap = window.__LF.app, c = ap.cam, cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+    const sx0 = Math.round((x0 * c.scale + c.ox) * ap.dpr), sx1 = Math.round((x1 * c.scale + c.ox) * ap.dpr), sy = Math.round((y * c.scale + c.oy) * ap.dpr);
+    const d = ctx.getImageData(sx0, sy, Math.max(1, sx1 - sx0), 1).data, out = [];
+    for (let i = 0; i < d.length; i += 4) out.push([d[i], d[i + 1], d[i + 2]]);
+    return out;
+  }, [wy, wx0, wx1]);
+}
 
 // ------------------------------------------------------------------
 // 1. 기본 조작: 이동, 채취, 운반, 설치, 실패 사유, HUD 클릭, 정지, 포커스 이탈
@@ -330,21 +346,27 @@ async function scCombat() {
   C.ok(z.mode === 'spin' && z.audio.calls.switch === sw0 + 1 && z.stats.modeSwitches >= 5, '키를 길게 눌러도 한 번만 처리', 'switch ' + z.audio.calls.switch);
   // 들고 있는 동안 전환: 든 발판은 그대로, 조준선과 든 발판 색이 바뀐다
   await page.mouse.down(); await page.mouse.up(); await L.waitTicks(page, 16);
-  await shot(page, 'combat_06_held_spin_band');
+  await shot(page, 'combat_06_held_spin_preview');
   await press(page, 'Digit1'); await L.waitTicks(page, 3);
   z = await L.snap(page);
   C.ok(z.hand === 'held' && z.mode === 'normal', '들고 있는 동안 전환해도 발판은 그대로');
   await shot(page, 'combat_07_held_normal_band');
-  // 적 3마리(고속)를 한 줄로 세우고 회전 한 발 → 3마리, 다중 처치
-  await stage(page, [['fast', 12.5, 9.5], ['fast', 13.5, 9.5], ['fast', 14.5, 9.5], ['heavy', 15.6, 9.5]]);
+  // 회전(나선) 한 발: 내 둘레의 궤적 위에 고속 셋과 중장갑 하나, 궤적이 지나가지 않는 가까운 자리에 일반 하나
+  const P0 = z.player, aimPt = [P0.x + 3, P0.y];
+  await L.moveTo(page, aimPt[0], aimPt[1]); await L.waitTicks(page, 3);
+  const off = spiralPt(P0, aimPt, 0.25, -1);      // 시계 반대 방향으로 90도(반경 1.2): 발판이 지나가지 않는 자리
+  await stage(page, [['fast', ...spiralPt(P0, aimPt, 0.15)], ['fast', ...spiralPt(P0, aimPt, 0.40)], ['fast', ...spiralPt(P0, aimPt, 0.65)], ['heavy', ...spiralPt(P0, aimPt, 0.90)], ['normal', off[0], off[1]]]);
   await press(page, 'Digit2'); await L.waitTicks(page, 2);
+  await shot(page, 'combat_07b_spin_staged_preview');
   await page.mouse.down(); await page.mouse.up();
+  await sleep(250); await shot(page, 'combat_07c_spin_in_flight');
   await page.waitForFunction(() => window.__LF.app.state.projectiles.length === 0 && window.__LF.app.state.stats.shots >= 1, null, { timeout: 5000 });
   z = await L.snap(page);
   C.ok(z.stats.byMode.spin.shots === 1 && z.stats.byMode.spin.hits === 4 && z.stats.kills === 3 && z.stats.multiKillShots === 1 && z.stats.bestMultiKill === 3 && z.floor === 399,
-    '회전 한 발(발판 1장): 4마리 맞히고 고속 3마리 처치, 다중 처치 기록', JSON.stringify(z.stats.byMode.spin) + ' kills ' + z.stats.kills);
-  const hv = z.enemies.find((x) => x.type === 'heavy');
+    '회전 한 발(발판 1장): 내 둘레의 4마리를 맞히고 고속 3마리 처치, 다중 처치 기록', JSON.stringify(z.stats.byMode.spin) + ' kills ' + z.stats.kills);
+  const hv = z.enemies.find((x) => x.type === 'heavy'), byst = z.enemies.find((x) => x.type === 'normal');
   C.ok(hv && hv.hp === 185 && z.audio.calls.hitHeavy === 1 && z.audio.calls.kill === 3, '중장갑은 65만 받고 살아남음(둔탁한 타격음 1), 처치음 3', hv ? hv.hp : 'none');
+  C.ok(byst && byst.hp === 100 && z.stats.spinEnds.hits === 1 && z.player.x === P0.x && z.player.y === P0.y, '궤적이 지나가지 않는 자리의 적은 맞지 않음, 네 번째 명중에서 끝남, 플레이어는 밀리지 않음', (byst ? byst.hp : 'none') + ' ' + JSON.stringify(z.stats.spinEnds));
   await L.waitTicks(page, 4); await shot(page, 'combat_08_after_spin_multikill');
   C.ok(z.violations.length === 0, '(나) 자체 검사 위반 0', z.violations.join('|'));
   await s.browser.close(); C.ok(s.errors.length === 0, '(나) 콘솔 오류 0', s.errors.join('|'));
@@ -400,8 +422,17 @@ async function scHud() {
   const adv = L.adv;
   // 조준 방향은 +x. 플레이어는 (2.5, 9.5). 화면에는 x -1~15가 보여 사거리 10칸까지 확인할 수 있다.
   const DIST = [3.3, 5.3, 6.7, 7.3, 8.7, 9.3, 9.7, 10.3];
-  const SPEC = { normal: { r: 0.25, R: 9 }, spin: { r: 0.60, R: 7 }, pierce: { r: 0.20, R: 10 } };
+  // 일반·관통은 직선 띠(a1과 같음). 회전은 나선 안내라 따로 확인한다.
+  const SPEC = { normal: { r: 0.25, R: 9 }, pierce: { r: 0.20, R: 10 } };
   const P = { x: 2.5, y: 9.5 };
+  const yellowish = (c) => c[0] > c[2] + 20 && c[0] > 110;           // 회전 색(노랑)에 가까운 점. 바닥(푸른색)·틈(검정)·구멍은 아니다
+  // 나선 길 위의 점 중 노란 점의 비율. 길은 점선이라 전부는 아니다
+  const pathShare = async (page, aim, dir, rot) => {
+    const pts = [];
+    for (let i = 8; i <= 352; i++) { const f = i / 360, q = spiralPt(P, aim, f, dir); if (rot) { q[0] = 2 * P.x - q[0]; q[1] = 2 * P.y - q[1]; } pts.push(q); }
+    const cs = await sampleWorld(page, pts);
+    return cs.filter(yellowish).length / cs.length;
+  };
   // 띠의 위쪽 가장자리 선, 띠 안쪽(옅은 채움), 띠 바깥
   const edgePts = (r) => DIST.map((d) => [P.x + d, P.y - r]);
   const checkBand = async (page, base, mode, label) => {
@@ -439,26 +470,24 @@ async function scHud() {
     C.ok(a.player.x === P.x && a.player.y === P.y && a.hand === 'empty' && a.candidate, skill + ' 시작: 빈손, 채취 후보 있음', JSON.stringify(a.candidate));
     const base = await baseline(page);
     // 빈손: 조준 띠 자리의 색이 모두 같은 바닥색이다(조준선 없음)
-    const flat = base.normal.edge.concat(base.spin.edge, base.pierce.edge);
+    const flat = base.normal.edge.concat(base.pierce.edge);
     // 바닥은 칸마다 두 가지 색이 번갈아 나온다
     const kinds = flat.map((c) => c.join(',')).filter((v, i, arr) => arr.indexOf(v) === i);
     C.ok(kinds.length <= 2 && flat.every((c) => isFloorColor(c)), skill + ' 빈손: 조준선 없음(띠 자리가 모두 바닥색)', flat.map((c) => c.join(',')).filter((v, i, arr) => arr.indexOf(v) === i).join(' | '));
     if (skill === 'spin') {
-      // 채취 후보: 네 모서리 꺾쇠(흰색), 굵은 테두리(칸의 8%), 옅은 채움
-      const cd = a.candidate, sc = a.cam.scale;
-      const far = [cd.cx + (cd.cx + 0.5 >= P.x ? 1 : 0), cd.cy + (cd.cy + 0.5 >= P.y ? 1 : 0)];           // 플레이어에게서 먼 모서리
-      const sx = far[0] === cd.cx ? 1 : -1, sy = far[1] === cd.cy ? 1 : -1;
-      const px = await sampleWorld(page, [[far[0] + sx * 0.04, far[1] + sy * 0.04], [cd.cx + 0.5, far[1] + sy * 0.04], [cd.cx + 0.5, cd.cy + 0.5], [cd.cx + 0.5, cd.cy + 3.5]]);
-      const edgeCount = await page.evaluate(([cx, y0, dir]) => {
-        const ap = window.__LF.app, c = ap.cam, cv = document.getElementById('cv'), ctx = cv.getContext('2d');
-        let n = 0;
-        for (let i = -3; i < c.scale * 0.3; i++) { const d = ctx.getImageData(Math.round((cx * c.scale + c.ox) * ap.dpr), Math.round((y0 * c.scale + c.oy + dir * i) * ap.dpr), 1, 1).data; if (d[0] + d[1] + d[2] > 560) n++; }
-        return n;
-      }, [cd.cx + 0.5, far[1], sy]);
-      C.ok(px[0][0] > 235 && px[0][1] > 235 && px[0][2] > 235, '채취 후보: 모서리 꺾쇠가 흰색', px[0].join(','));
-      C.ok(edgeCount >= Math.floor(sc * 0.08) - 1 && edgeCount <= Math.ceil(sc * 0.08) + 2, '채취 후보: 테두리 굵기 ≈ 칸의 8%(' + (sc * 0.08).toFixed(1) + 'px)', edgeCount + 'px');
-      C.ok(px[2][0] + px[2][1] + px[2][2] > px[3][0] + px[3][1] + px[3][2] + 60 && cdiff(px[2], px[3]) > 60, '채취 후보: 칸 안이 다른 바닥보다 밝음(옅은 채움)', px[2].join(',') + ' vs ' + px[3].join(','));
+      // 채취 후보(V5-18): 칸의 발판 표면이 붉은 불투명 색. 흰 테두리·꺾쇠 없음, 칸 사이 틈은 그대로
+      const cd = a.candidate;
+      const row = await rowColors(page, cd.cy + 0.5, cd.cx - 0.02, cd.cx + 1.02), col9 = await sampleWorld(page, [[cd.cx + 0.2, cd.cy + 0.2], [cd.cx + 0.8, cd.cy + 0.2], [cd.cx + 0.5, cd.cy + 0.5], [cd.cx + 0.2, cd.cy + 0.8], [cd.cx + 0.8, cd.cy + 0.8]]);
+      const redN = row.filter(isRed).length, whiteN = row.filter((c) => c[0] > 200 && c[1] > 200 && c[2] > 200).length;
+      C.ok(col9.every(isRed) && redN >= row.length * 0.85, '채취 후보: 칸 표면이 붉은 불투명 채움(가로줄의 ' + Math.round(redN / row.length * 100) + '%)', col9.map((c) => c.join(',')).join(' | '));
+      C.ok(whiteN === 0, '채취 후보: 흰 테두리·꺾쇠 없음(가로줄에 흰 점 0)', whiteN);
+      C.ok(isDark(row[0]) || isDark(row[1]) || isDark(row[2]), '채취 후보: 칸 사이 틈은 그대로 어두움', row.slice(0, 3).map((c) => c.join(',')).join(' | '));
+      // 후보가 아닌 칸에는 붉은 채움이 없다(둘레 칸의 가운데)
+      const others = []; for (let dy = -2; dy <= 2; dy++) for (let dx = -1; dx <= 3; dx++) if (!(Math.floor(P.x) + dx === cd.cx && Math.floor(P.y) + dy === cd.cy) && !(dx === 0 && dy === 0)) others.push([Math.floor(P.x) + dx + 0.5, Math.floor(P.y) + dy + 0.82]);
+      const oc = await sampleWorld(page, others);
+      C.ok(oc.every((c) => !isRed(c)), '채취 후보가 아닌 칸에는 붉은 채움 없음(둘레 ' + oc.length + '칸)');
       await shot(page, 'hud_01_candidate_empty_hand');
+
     }
     // 좌클릭 → 채취 중(서서히 나타남) → 보유(완전히 나타남)
     await page.mouse.down(); await page.mouse.up(); await adv(page, 7);
@@ -478,10 +507,29 @@ async function scHud() {
     await page.keyboard.press(skill === 'spin' ? 'Digit2' : 'Digit4'); await adv(page, 3);
     a = await L.snap(page);
     C.ok(a.mode === skill && a.hand === 'held', skill + ': 들고 있는 채로 방식 전환', a.mode);
-    const heldSkill = await checkBand(page, base, skill, skill + ' 보유·' + skill);
-    const colN = heldNormal.edge[1], colS = heldSkill.edge[1];
-    C.ok(skill === 'spin' ? (colS[0] > colS[2] + 25) : (colS[2] > colS[0] + 25), skill + ': 띠 색이 방식 색(회전 노랑 / 관통 하늘색)', colS.join(',') + ' (일반 ' + colN.join(',') + ')');
-    await shot(page, 'hud_03_' + skill + '_held_skill_band');
+    if (skill === 'pierce') {
+      const heldSkill = await checkBand(page, base, skill, skill + ' 보유·' + skill);
+      const colN = heldNormal.edge[1], colS = heldSkill.edge[1];
+      C.ok(colS[2] > colS[0] + 25, skill + ': 띠 색이 방식 색(관통 하늘색)', colS.join(',') + ' (일반 ' + colN.join(',') + ')');
+    } else {
+      // 회전(나선) 안내: 직선 띠가 없고, 겨눈 방향에서 시작해 시계 방향으로 도는 길이 점선으로 보인다
+      const aim = [14.3, 9.5];
+      const w0 = await sameAsBase(page, base);
+      const far = await sampleWorld(page, [3.6, 4.5, 5.3, 6.7].map((d) => [P.x + d, P.y - 0.60]));
+      C.ok(w0 <= 2 && far.every((c) => !yellowish(c)), '회전: 직선 조준 띠 없음(일반·관통 띠 자리와 예전 회전 띠 자리가 바닥 그대로)', '최대 색 차이 ' + w0);
+      const on = await pathShare(page, aim, 1, false), ccw = await pathShare(page, aim, -1, false), opp = await pathShare(page, aim, 1, true);
+      C.ok(on > 0.40 && on < 0.85 && ccw < 0.12 && opp < 0.12, '회전: 안내 점선이 명세의 나선 길(겨눈 방향에서 시작, 시계 방향, 0.7 → 2.7칸) 위에 있음. 반대로 도는 길·반대쪽에서 시작하는 길 위에는 없음', '길 위 ' + on.toFixed(2) + ' / 반시계 ' + ccw.toFixed(2) + ' / 반대쪽 시작 ' + opp.toFixed(2));
+      // 면을 칠하지 않는다: 길과 길 사이(반경이 길보다 0.45칸 안쪽)는 바닥 그대로
+      const between = []; for (let i = 100; i <= 340; i += 12) { const f = i / 360, a0 = 0, a = a0 + Math.PI * 2 * f, r = 0.7 + 2.0 * f - 0.45; between.push([P.x + Math.cos(a) * r, P.y + Math.sin(a) * r]); }
+      const bc = await sampleWorld(page, between);
+      C.ok(bc.filter(yellowish).length === 0, '회전: 길 안쪽 면은 칠하지 않음(한꺼번에 때리는 범위처럼 보이지 않게)', bc.filter(yellowish).length + ' / ' + bc.length);
+      // 겨누는 방향을 바꾸면 안내도 따라 돈다(쏘기 전)
+      await L.moveTo(page, 5.5, 12.5); await adv(page, 3);
+      const on2 = await pathShare(page, [5.5, 12.5], 1, false), old2 = await pathShare(page, aim, 1, false);
+      C.ok(on2 > 0.40 && old2 < 0.2, '회전: 쏘기 전에는 겨누는 방향을 따라 안내가 돈다', '새 방향 ' + on2.toFixed(2) + ' / 예전 방향 ' + old2.toFixed(2));
+      await L.moveTo(page, 14.3, 9.5); await adv(page, 3);
+    }
+    await shot(page, 'hud_03_' + skill + '_held_skill_' + (skill === 'spin' ? 'spiral' : 'band'));
     // 휠로 일반으로 되돌린 뒤 발사 → 조준선 사라짐
     await page.mouse.wheel(0, 100); await adv(page, 3);
     a = await L.snap(page);
@@ -504,6 +552,73 @@ async function scHud() {
     w = await sameAsBase(page, base);
     C.ok(a.hand === 'empty' && a.stats.places === 1 && w <= 2, skill + ': 설치 후 조준선 없음', '최대 색 차이 ' + w);
     await s.browser.close(); C.ok(s.errors.length === 0 && s.blocked.length === 0, skill + ' 조준선 시험: 콘솔 오류 0', s.errors.join('|'));
+  }
+
+  // 설치 미리보기(V5-18)와 후보 칸 위의 적. 해상도 2종
+  for (const [vw, vh] of [[1280, 720], [1920, 1080]]) {
+    const tg = vw + '×' + vh + ' ';
+    const s = await L.open({ clock: true, width: vw, height: vh, query: Q({ auto: 1, mode: 'practice', mute: 1 }) });
+    const page = s.page;
+    await adv(page, 6);
+    // 구멍 A(8,9)를 만든다: E로 들어서 멀리 던진다
+    await L.moveTo(page, 8.5, 9.5); await adv(page, 3);
+    await page.keyboard.press('KeyE'); await adv(page, 16);
+    await L.moveTo(page, 14.5, 7.5); await adv(page, 3);
+    await page.mouse.down(); await page.mouse.up(); await adv(page, 60);
+    // 후보 칸 위에 적을 세운다 → 적이 붉은 채움 위에 그려진다
+    await L.moveTo(page, 11.5, 9.5); await adv(page, 4);
+    let a = await L.snap(page);
+    const cd = a.candidate;
+    await stage(page, [['normal', cd.cx + 0.5, cd.cy + 0.6]]); await adv(page, 2);
+    a = await L.snap(page);
+    const onTop = await sampleWorld(page, [[cd.cx + 0.5, cd.cy + 0.5], [cd.cx + 0.12, cd.cy + 0.12], [cd.cx + 0.88, cd.cy + 0.88]]);
+    C.ok(a.candidate && a.candidate.cx === cd.cx && a.candidate.cy === cd.cy && !isRed(onTop[0]) && isRed(onTop[1]) && isRed(onTop[2]), tg + '후보 칸 위의 적은 붉은 채움 위에 그려짐(적 가운데는 적 색, 칸 구석은 붉은색)', onTop.map((c) => c.join(',')).join(' | '));
+    await shot(page, 'hud_05_' + vh + 'p_candidate_enemy_on_top');
+    // 다른 칸(9,10)을 E로 든다. 커서가 구멍이 아닌 곳에 있을 때 구멍 A의 모습을 기준으로 삼는다
+    await L.moveTo(page, 9.5, 10.5); await adv(page, 3);
+    await page.keyboard.press('KeyE'); await adv(page, 16);
+    await L.moveTo(page, 12.5, 12.5); await adv(page, 30);
+    a = await L.snap(page);
+    const holePts = []; for (const fy of [0.08, 0.28, 0.5, 0.72, 0.92]) for (const fx of [0.08, 0.28, 0.5, 0.72, 0.92]) holePts.push([8 + fx, 9 + fy]);
+    const plain = await sampleWorld(page, holePts);
+    // (1) 설치할 수 있는 구멍에 커서: 옅은 녹색 표시
+    await L.moveTo(page, 8.5, 9.5); await adv(page, 3);
+    const rowOk = await rowColors(page, 9.5, 8.0, 9.0), mid = (await sampleWorld(page, [[8.12, 9.12]]))[0];
+    const greenN = rowOk.filter(isGreen).length;
+    C.ok(a.hand === 'held' && greenN >= 2 && mid[1] > mid[0] + 20 && mid[1] > mid[2] + 10 && !rowOk.some(isRed), tg + '설치할 수 있는 구멍: 녹색 테두리와 옅은 녹색 채움', '녹색 점 ' + greenN + ', 채움 ' + mid.join(','));
+    await shot(page, 'hud_06_' + vh + 'p_place_preview_ok');
+    // (2) 멀어져서 설치할 수 없게 된 같은 구멍에 커서: 아무 표시 없음(평범한 구멍)
+    // 조준 띠가 구멍 위를 지나가므로, 같은 조준 방향에서 커서만 구멍 너머 바닥에 둔 화면과 비교한다(차이가 있다면 설치 표시뿐이다)
+    await page.keyboard.down('KeyW'); await adv(page, 35); await page.keyboard.up('KeyW'); await adv(page, 4);
+    const pf = (await L.snap(page)).player;
+    await L.moveTo(page, pf.x + (8.5 - pf.x) * 1.25, pf.y + (9.5 - pf.y) * 1.25); await adv(page, 30);
+    const plainFar = await sampleWorld(page, holePts);
+    await L.moveTo(page, 8.5, 9.5); await adv(page, 4);
+    const pv = await page.evaluate(() => { const v = window.__LF.app.state.placePreview; return v ? { ok: v.ok, cx: v.cx, cy: v.cy } : null; });
+    const farCols = await sampleWorld(page, holePts);
+    // 조준 띠 가장자리의 계단 현상으로 한두 점은 조금 다를 수 있다. 예전 표시(옅은 붉은 채움·테두리·X)는 25점 중 9점 이상을 바꾼다
+    let worst = 0, changed = 0; farCols.forEach((c, i) => { const d = cdiff(c, plainFar[i]); worst = Math.max(worst, d); if (d > 2) changed++; });
+    C.ok(pv && pv.ok === false && pv.cx === 8 && pv.cy === 9, tg + '멀어진 구멍은 설치 불가로 판정(규칙은 그대로)', JSON.stringify(pv));
+    C.ok(changed <= 2 && worst <= 40 && !farCols.some(isRed) && !farCols.some(isGreen), tg + '설치할 수 없는 구멍: 빨간 X·테두리·채움 없이 평범한 구멍과 똑같이 보임', '커서를 구멍 밖에 둔 화면과 다른 점 ' + changed + ' / 25, 최대 색 차이 ' + worst);
+    await shot(page, 'hud_07_' + vh + 'p_place_preview_none_when_unplaceable');
+    // 우클릭 실패 안내는 그대로
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await adv(page, 4);
+    a = await L.snap(page);
+    C.ok(a.hand === 'held' && a.stats.placeFails.range === 1 && a.hints.length >= 1, tg + '설치할 수 없는 구멍에 우클릭: 실패 안내가 뜨고 발판은 그대로 보유', a.hints.join('/'));
+    await shot(page, 'hud_08_' + vh + 'p_place_fail_hint');
+    // (3) 다시 다가가면 녹색 표시가 나오고, 우클릭하면 표시한 그 칸에 놓인다
+    await page.keyboard.down('KeyS'); await adv(page, 35); await page.keyboard.up('KeyS'); await adv(page, 4);
+    await L.moveTo(page, 8.5, 9.5); await adv(page, 4);
+    const pv2 = await page.evaluate(() => { const v = window.__LF.app.state.placePreview; return v ? { ok: v.ok, cx: v.cx, cy: v.cy } : null; });
+    const rowOk2 = await rowColors(page, 9.5, 8.0, 9.0);
+    await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await adv(page, 30);
+    a = await L.snap(page);
+    await L.moveTo(page, 12.5, 12.5); await adv(page, 4);
+    const placed = (await sampleWorld(page, [[8.5, 9.8]]))[0];
+    C.ok(pv2 && pv2.ok && rowOk2.filter(isGreen).length >= 2 && a.hand === 'empty' && a.stats.places === 1 && isFloorColor(placed), tg + '녹색 표시가 나온 칸에 실제로 설치됨(표시 = 실제)', JSON.stringify(pv2) + ' places ' + a.stats.places);
+    void plain;
+    C.ok(a.violations.length === 0, tg + '자체 검사 위반 0', a.violations.join('|'));
+    await s.browser.close(); C.ok(s.errors.length === 0 && s.blocked.length === 0, tg + '설치 미리보기: 콘솔 오류 0', s.errors.join('|'));
   }
 
   // 화면 흔들림 끔(주소 인자)과 정지 화면의 체크박스
@@ -564,7 +679,7 @@ async function scFx() {
   const FR = L.ensureDir(path.join(SHOTS, 'fx_frames'));
   const fxState = (page) => page.evaluate(() => {
     const ap = window.__LF.app, st = ap.state, fx = ap.fx;
-    return { tick: st.tick, enemies: st.enemies.map((e) => ({ id: e.id, hp: e.hp, type: e.type })), proj: st.projectiles.length, ghosts: fx.ghosts.map((g) => ({ enemy: g.enemy || '', age: g.age, life: g.life })), rings: fx.rings.length,
+    return { tick: st.tick, enemies: st.enemies.map((e) => ({ id: e.id, hp: e.hp, type: e.type })), proj: st.projectiles.length, ghosts: fx.ghosts.map((g) => ({ enemy: g.enemy || '', age: g.age, life: g.life })), rings: fx.rings.length, sparks: fx.sparks.length, trail: Array.from(fx.trails.values()).reduce((n, t) => n + t.pts.length, 0), py: st.player.y, calls: Object.assign({}, ap.audio.calls),
       recoil: fx.recoil.size, particles: fx.particles.length, waiting: fx.particles.filter((q) => q.delay > 0).length, texts: fx.texts.map((x) => x.text), shake: fx.shake, kills: st.stats.kills, hits: st.stats.hits, best: st.stats.bestMultiKill, px: st.player.x };
   });
   // 한 번 던지고, 맞는 프레임을 찾아 그 앞 2프레임부터 뒤 13프레임까지 같은 영역을 찍는다
@@ -615,9 +730,12 @@ async function scFx() {
     let r = await throwAndCapture(page, (shakeOn ? '' : 'noshake_') + 'a_normal_hits_heavy', [13.5, 9.5], [11, 8, 16, 11]);
     let h0 = r.at(0), h3 = r.at(3), h12 = r.at(12);
     C.ok(r.hitAt >= 0 && h0.enemies[0].hp === 140 && h0.kills === 0, tagS + '타격: 일반(110)이 중장갑(250)을 맞혀 HP 140, 처치 아님', JSON.stringify(h0.enemies));
-    C.ok(h0.recoil === 1 && h0.ghosts.length === 1 && h0.ghosts[0].enemy === '' && Math.abs(h0.ghosts[0].life - 0.03) < 1e-9 && h0.rings === 1 && h0.waiting >= 4, tagS + '타격 프레임: 밀림 1, 충격 표시(30ms), 충격 고리, 조각은 정지 표현이 끝난 뒤 출발', JSON.stringify({ g: h0.ghosts, rings: h0.rings, waiting: h0.waiting }));
-    C.ok(h3.ghosts.length === 0 && h3.waiting === 0 && h3.particles >= 4, tagS + '타격 3프레임 뒤: 정지 표현 끝, 조각이 흩어지는 중', JSON.stringify({ g: h3.ghosts.length, p: h3.particles }));
-    C.ok(h12.recoil === 0 && h12.rings === 0, tagS + '타격 12프레임(약 0.19초) 뒤: 밀림·고리 끝', JSON.stringify({ rc: h12.recoil, rings: h12.rings }));
+    // 닿은 바로 그 프레임에: 섬광 1, 박힌 발판(55ms), 밀림 1, 고리 1, 나아가던 방향으로 튀는 조각(기다림 없음), 둔탁한 타격음 요청
+    C.ok(h0.recoil === 1 && h0.sparks === 1 && h0.ghosts.length === 1 && h0.ghosts[0].enemy === '' && Math.abs(h0.ghosts[0].life - 0.055) < 1e-9 && h0.rings === 1 && h0.waiting === 0 && h0.particles >= 5 && h0.calls.hitHeavy === 1 && !h0.calls.hit,
+      tagS + '타격 프레임(닿은 그 프레임): 섬광, 박힌 발판 55ms, 밀림, 고리, 조각 즉시 출발, 중장갑 타격음', JSON.stringify({ g: h0.ghosts, sparks: h0.sparks, rings: h0.rings, waiting: h0.waiting, p: h0.particles, calls: h0.calls }));
+    C.ok(r.at(2).ghosts.length === 1 && r.at(4).ghosts.length === 0, tagS + '박힌 발판 표시는 3~4프레임(55ms) 보이고 사라짐', JSON.stringify([r.at(2).ghosts.length, r.at(3).ghosts.length, r.at(4).ghosts.length]));
+    C.ok(!r.img(0).equals(r.pre.img) && h3.particles >= 1, tagS + '타격 화면: 닿기 전 프레임과 닿은 프레임이 다름', '');
+    C.ok(h12.recoil === 0 && h12.rings === 0 && h12.sparks === 0, tagS + '타격 12프레임(약 0.19초) 뒤: 밀림·고리·섬광 끝', JSON.stringify({ rc: h12.recoil, rings: h12.rings }));
     // 정지 표현은 화면에만 있다: 프레임마다 시뮬레이션 시간은 계속 흐른다
     const ticks = r.frames.slice(r.hitAt, r.hitAt + 6).map((x) => x.f.tick);
     C.ok(ticks.every((v, i) => i === 0 || v > ticks[i - 1] - 1e-9 && v - ticks[i - 1] <= 2) && ticks[5] - ticks[0] >= 4, tagS + '정지 표현 중에도 시뮬레이션 진행(화면 전용)', ticks.join(','));
@@ -639,32 +757,40 @@ async function scFx() {
     void quietBefore; void quietHit;
     if (!shakeOn) { await s.browser.close(); C.ok(s.errors.length === 0, tagS + '콘솔 오류 0', s.errors.join('|')); continue; }
 
-    // (다) 일반 공격으로 일반 적 처치: 죽은 적의 잔상이 50ms 멈춰 보이고 그 뒤에 조각이 터진다
+    // (다) 일반 공격으로 일반 적 처치: 닿은 프레임에 섬광, 죽은 적의 흰 잔상이 75ms 멈춰 보이고 그 뒤에 조각이 터진다
     await adv(page, 30);
     await stage(page, [['normal', 13.5, 7.5]]);
     await harvest(page);
     r = await throwAndCapture(page, 'b_normal_kills_normal', [13.5, 7.5], [11, 6, 16, 9]);
-    h0 = r.at(0); h3 = r.at(3); const h4 = r.at(4);
+    h0 = r.at(0); h3 = r.at(3); const h6 = r.at(6);
     C.ok(h0.kills === 1 && !h0.enemies.some((e) => e.type === 'normal'), '처치: 맞은 틱에 적이 규칙 상태에서 사라짐', JSON.stringify(h0.enemies));
-    C.ok(h0.ghosts.some((g) => g.enemy === 'normal' && Math.abs(g.life - 0.05) < 1e-9) && h0.waiting >= 15 && h0.shake > 0.8, '처치 프레임: 죽은 적의 잔상(50ms), 조각 대기, 흔들림 최대', JSON.stringify({ g: h0.ghosts, waiting: h0.waiting, shake: h0.shake }));
-    C.ok(h4.ghosts.length === 0 && h4.waiting === 0 && h4.particles >= 15, '처치 4프레임 뒤: 잔상이 사라지고 조각이 터짐', JSON.stringify({ g: h4.ghosts.length, p: h4.particles }));
-    C.ok(!r.img(0).equals(r.pre.img) && !r.img(4).equals(r.img(0)), '처치 화면: 맞기 전·맞은 프레임·터지는 프레임이 서로 다름');
+    C.ok(h0.ghosts.some((g) => g.enemy === 'normal' && Math.abs(g.life - 0.075) < 1e-9) && h0.ghosts.some((g) => g.enemy === '') && h0.sparks === 1 && h0.waiting >= 13 && h0.particles - h0.waiting >= 6 && h0.shake > 0.8 && h0.calls.kill === 1,
+      '처치 프레임(닿은 그 프레임): 섬광, 죽은 적의 흰 잔상 75ms, 앞으로 튀는 조각 즉시, 터지는 조각은 대기, 흔들림 최대, 처치음', JSON.stringify({ g: h0.ghosts, sparks: h0.sparks, waiting: h0.waiting, p: h0.particles, shake: h0.shake }));
+    C.ok(h3.ghosts.length === 2 && h3.waiting >= 13, '처치 3프레임 뒤(48ms): 아직 멈춰 보임', JSON.stringify({ g: h3.ghosts.length, w: h3.waiting }));
+    C.ok(h6.ghosts.length === 0 && h6.waiting === 0 && h6.particles >= 13, '처치 6프레임 뒤: 잔상이 사라지고 조각이 터짐', JSON.stringify({ g: h6.ghosts.length, p: h6.particles }));
+    C.ok(!r.img(0).equals(r.pre.img) && !r.img(6).equals(r.img(0)), '처치 화면: 맞기 전·맞은 프레임·터지는 프레임이 서로 다름');
 
-    // (라) 회전으로 일반 적 넷을 두 번 던져 한꺼번에 처치: ×4 표시, 70ms 정지 표현
+    // (라) 회전(나선)으로 내 둘레의 일반 적 넷을 두 번 던져 한꺼번에 처치: ×4 표시, 80ms 정지 표현, 지나온 길 잔상
     await adv(page, 40);
-    await stage(page, [['normal', 12.3, 11.5], ['normal', 13.2, 11.2], ['normal', 14.1, 11.8], ['normal', 15.0, 11.5]]);
+    const fp = r.at(0), PP = { x: fp.px, y: fp.py }, aimS = [PP.x + 3, PP.y - 1.2];
+    await stage(page, [0.15, 0.40, 0.65, 0.90].map((f) => ['normal', ...spiralPt(PP, aimS, f)]));
     await page.keyboard.press('Digit2'); await adv(page, 2);
     await harvest(page);
-    r = await throwAndCapture(page, 'c_spin_hits_four', [15.0, 11.5], [11, 10, 17, 13], 22);
+    const regS = [PP.x - 3.6, PP.y - 3.6, PP.x + 3.6, PP.y + 3.6];
+    r = await throwAndCapture(page, 'c_spin_hits_four', aimS, regS, 46);
     const last = r.frames[r.frames.length - 1].f;
-    C.ok(last.enemies.filter((e) => e.type === 'normal' && e.hp === 35).length === 4 && last.kills === 1, '회전 1타: 일반 적 넷이 각각 65 피해(HP 35)', JSON.stringify(last.enemies));
+    C.ok(last.enemies.filter((e) => e.type === 'normal' && e.hp === 35).length === 4 && last.kills === 1 && last.proj === 0, '회전 1타: 내 둘레의 일반 적 넷이 각각 65 피해(HP 35), 네 번째에서 끝남', JSON.stringify(last.enemies));
+    const maxTrail = Math.max(...r.frames.map((x) => x.f.trail));
     await adv(page, 20);
+    const trailEnd = (await fxState(page)).trail;
+    C.ok(maxTrail >= 10 && trailEnd === 0, '회전: 날아가는 동안 지나온 길 잔상이 따라오고(최대 ' + maxTrail + '점) 끝난 뒤 곧 사라짐', 'end ' + trailEnd);
     await harvest(page);
-    r = await throwAndCapture(page, 'd_spin_kills_four', [15.0, 11.5], [11, 10, 17, 13], 26);
-    const fin = r.frames[r.frames.length - 1].f, anyMulti = r.frames.find((x) => x.f.ghosts.some((g) => Math.abs(g.life - 0.07) < 1e-9));
+    r = await throwAndCapture(page, 'd_spin_kills_four', aimS, regS, 50);
+    const fin = r.frames[r.frames.length - 1].f, anyMulti = r.frames.find((x) => x.f.ghosts.some((g) => g.enemy === 'normal' && Math.abs(g.life - 0.08) < 1e-9));
     const txt = [].concat(...r.frames.map((x) => x.f.texts));
-    C.ok(fin.kills === 5 && fin.best === 4 && !!anyMulti, '회전 2타: 넷을 한 장으로 처치(다중 처치 4), 두 번째 처치부터 정지 표현 70ms', 'kills ' + fin.kills + ' best ' + fin.best);
+    C.ok(fin.kills === 5 && fin.best === 4 && !!anyMulti, '회전 2타: 넷을 한 장으로 처치(다중 처치 4), 두 번째 처치부터 정지 표현 80ms', 'kills ' + fin.kills + ' best ' + fin.best);
     C.ok(txt.indexOf('×2') >= 0 && txt.indexOf('×3') >= 0 && txt.indexOf('×4') >= 0, '다중 처치 표시 ×2, ×3, ×4', Array.from(new Set(txt)).join(' '));
+    C.ok(r.frames.every((x) => x.f.ghosts.every((g) => g.life <= 0.08 + 1e-9)), '정지 표현은 어느 프레임에서도 80ms를 넘지 않음');
     await s.browser.close(); C.ok(s.errors.length === 0 && s.blocked.length === 0, '타격 연출(회전 시작): 콘솔 오류 0', s.errors.join('|'));
   }
 
@@ -961,13 +1087,15 @@ function decideInPage(arg) {
   const firedId = arg.fired, sty = arg.style;
   const a = window.__LF.app, st = a.state, p = st.player, g = st.grid, cfg = st.cfg, h = st.hand;
   const B = window.__bot || (window.__bot = { claims: {}, last: 0, tgt: -1 });
-  const specOf = (m) => m === 'spin' ? { dmg: cfg.spinDamage, radius: cfg.spinRadius, speed: cfg.spinSpeed, range: cfg.spinRange }
+  const SPIN_NEAR = 2.6;       // 회전(나선)을 쓰는 거리. 궤적 끝 반경 2.7칸 바로 안쪽(tests/helpers/bots.js와 같은 값)
+  const specOf = (m) => m === 'spin' ? { dmg: cfg.spinDamage, radius: cfg.spinRadius, orbit: true }
     : m === 'pierce' ? { dmg: cfg.pierceDmg1, radius: cfg.pierceRadius, speed: cfg.pierceSpeed, range: cfg.pierceRange }
       : { dmg: cfg.projDamage, radius: cfg.projRadius, speed: cfg.projSpeed, range: cfg.projRange };
   const fl = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); return cx >= 0 && cy >= 0 && cx < g.w && cy < g.h && g.tile[cy * g.w + cx] !== -1; };
   if (firedId != null) {
     const e = st.enemies.find((x) => x.id === firedId), d = e ? Math.hypot(e.x - p.x, e.y - p.y) : 4;
-    B.claims[firedId] = st.time + d / specOf(st.mode).speed + 0.2;
+    const fs0 = specOf(st.mode);
+    B.claims[firedId] = st.time + (fs0.orbit ? 0.3 : d / fs0.speed) + 0.2;
   }
   const out = { ui: a.ui, t: st.time, alive: p.status === 'alive', lock: p.moveLock, dir: [0, 0], hand: h.state, ready: st.time >= st.fireReadyAt, target: null, cand: !!st.candidate, slot: 0 };
   if (!out.alive) return out;
@@ -1010,17 +1138,20 @@ function decideInPage(arg) {
     const sp = specOf(skill), ux = (target.x - p.x) / td, uy = (target.y - p.y) / td;
     let n = 0;
     for (const e of st.enemies) {
-      if (skill === 'spin') { if (Math.hypot(e.x - target.x, e.y - target.y) < 1.6) n++; continue; }
+      if (skill === 'spin') { if (e.entered && Math.hypot(e.x - p.x, e.y - p.y) < SPIN_NEAR) n++; continue; }      // 회전(나선): 내 둘레 가까이에 붙은 적
       const ox = e.x - p.x, oy = e.y - p.y, along = ox * ux + oy * uy;
       if (along > 0 && along < sp.range && Math.abs(ox * uy - oy * ux) < sp.radius + e.r + 0.4) n++;
     }
-    if (td <= sp.range - 0.5 && (n >= 2 || (skill === 'pierce' && target.type === 'fast'))) want = skill;
+    if (skill === 'spin') { if (n >= 2) want = skill; }
+    else if (td <= sp.range - 0.5 && (n >= 2 || target.type === 'fast')) want = skill;
   }
   if (want !== st.mode && (sty !== 'smart' || (h.state === 'held' && out.ready))) out.slot = [0, 'normal', 'spin', 0, 'pierce'].indexOf(want);
   const spec = specOf(want);
-  const lead = td / spec.speed + 0.03, dt = 1 / cfg.tickHz;
+  // 회전은 직선으로 날지 않는다: 표적이 내 둘레(SPIN_NEAR) 안에 들어왔을 때 표적 쪽에서 시작하게 쏜다
+  const reach = spec.orbit ? SPIN_NEAR : spec.range - 0.5;
+  const lead = spec.orbit ? 0 : td / spec.speed + 0.03, dt = 1 / cfg.tickHz;
   const c = window.__LF.toClient(target.x + (target.x - target.px) / dt * lead, target.y + (target.y - target.py) / dt * lead);
-  out.target = { id: target.id, x: c.x, y: c.y, d: td, inRange: td <= spec.range - 0.5, oneShot: target.hp <= spec.dmg };
+  out.target = { id: target.id, x: c.x, y: c.y, d: td, inRange: td <= reach, oneShot: target.hp <= spec.dmg };
   return out;
 }
 async function autoRun(opts) {
@@ -1066,7 +1197,7 @@ async function autoRun(opts) {
   const summary = opts.maxTime ? '' : await page.inputValue('#summary');
   C.ok(a.violations.length === 0, tag + ': 자체 검사 위반 0', a.violations.join('|'));
   C.ok(a.stats.maxEnemySpeed < 4.5 - 1e-9, tag + ': 적 최고 속도 < 플레이어(4.5)', a.stats.maxEnemySpeed.toFixed(3));
-  if (!opts.maxTime) C.ok(summary.indexOf('방식별:') > 0 && summary.indexOf('LAST FLOOR p2-a1 측정 요약') === 0, tag + ': 결과 요약에 방식별 기록 표시');
+  if (!opts.maxTime) C.ok(summary.indexOf('방식별:') > 0 && summary.indexOf('LAST FLOOR ' + (await page.evaluate(() => window.__LF.buildId)) + ' 측정 요약') === 0, tag + ': 결과 요약에 방식별 기록 표시');
   if (style === 'skill') C.ok(a.stats.byMode[a.owned.spin ? 'spin' : 'pierce'].shots >= 3 && a.stats.byMode.normal.shots === 0, tag + ': 고른 방식으로만 던짐', JSON.stringify(a.stats.byMode));
   C.ok(a.stats.kills >= 3, tag + ': 자동 입력으로 처치가 일어남', 'kills ' + a.stats.kills + ' / t ' + a.time.toFixed(1));
   C.summary = summary; C.over = a.overReason; C.time = a.time; C.stats = { kills: a.stats.kills, shots: a.stats.shots, byMode: a.stats.byMode, multiKillShots: a.stats.multiKillShots, bestMultiKill: a.stats.bestMultiKill, killsByType: a.stats.killsByType, spawnedByType: a.stats.spawnedByType, modeSwitches: a.stats.modeSwitches };
@@ -1157,7 +1288,7 @@ async function scDemoModes() {
     return a;
   };
 
-  // (1) 일반 + 회전: 적 3종의 모양과 HP, 일반 공격, 회전으로 뭉친 적 넷 처리, 움직이는 적 3종
+  // (1) 일반 + 회전: 적 3종의 모양과 HP, 일반 공격, 회전(나선)으로 내 둘레의 적 넷 처리, 걸으면서 회전, 움직이는 적 3종
   let a = await record('spin', 'demo_attack_normal_spin_enemy_types_auto_input_staged', async ({ page, glide, throwAt }) => {
     await glide(12.5, 9.5); await sleep(500);
     await stage(page, [['normal', 13.5, 7.6], ['fast', 14.5, 9.5], ['heavy', 13.5, 11.4]]);
@@ -1166,12 +1297,22 @@ async function scDemoModes() {
     await throwAt(14.5, 9.5);                                  // 일반 → 고속 적: 한 장
     for (let i = 0; i < 3; i++) await throwAt(13.5, 11.4);     // 일반 → 중장갑: 세 장
     await sleep(500);
-    await stage(page, [['normal', 13.0, 8.2], ['normal', 13.9, 7.7], ['normal', 14.7, 8.3], ['normal', 15.4, 7.6]]);
+    const PD = { x: 9.5, y: 9.5 }, aimD = [12.5, 8.3];           // 플레이어는 여기까지 움직이지 않았다
+    await stage(page, [0.15, 0.40, 0.65, 0.90].map((f) => ['normal', ...spiralPt(PD, aimD, f)]));
     await sleep(900);
     await page.keyboard.press('Digit2'); await sleep(700);
-    await throwAt(15.4, 7.3);                                  // 회전 1타: 넷 모두 65
-    await throwAt(15.4, 7.3);                                  // 회전 2타: 넷 한꺼번에 처치
+    await throwAt(aimD[0], aimD[1]);                           // 회전 1타: 내 둘레의 넷 모두 65
+    await throwAt(aimD[0], aimD[1]);                           // 회전 2타: 넷 한꺼번에 처치
     await sleep(600);
+    // 걸으면서 회전: 궤적의 중심이 플레이어를 따라온다(적 없음, 발판 1장 소모)
+    // 지금까지 오른쪽 칸들을 들어 구멍이 생겼으므로 구멍이 없는 왼쪽으로 걷는다(왼쪽 위 대각선 칸을 든다)
+    await glide(7.6, 7.6);
+    await page.mouse.down(); await page.mouse.up();
+    await page.waitForFunction(() => window.__LF.app.state.hand.state === 'held' && window.__LF.app.state.time >= window.__LF.app.state.fireReadyAt, null, { timeout: 5000 });
+    await page.keyboard.down('KeyA'); await sleep(200);
+    await page.mouse.down(); await page.mouse.up();
+    await sleep(900); await page.keyboard.up('KeyA'); await sleep(300);
+    await page.keyboard.down('KeyD'); await sleep(1050); await page.keyboard.up('KeyD'); await sleep(400);
     await page.mouse.wheel(0, 100); await sleep(500);          // 휠: 일반으로
     await page.keyboard.press('Digit4'); await sleep(900);     // 아직 없는 방식 안내
     // 움직이는 적 3종(같은 거리에서 출발): 속도 차이
@@ -1198,7 +1339,7 @@ async function scDemoModes() {
     }
     await setDir([0, 0]); await sleep(900);
   });
-  C.ok(a.stats.byMode.normal.shots >= 5 && a.stats.byMode.spin.shots === 2 && a.stats.bestMultiKill === 4 && a.stats.kills >= 9, '시연(일반+회전): 일반으로 3종 처치, 회전 두 장으로 넷 처치, 움직이는 3종 처치', 'kills ' + a.stats.kills + ' ' + JSON.stringify(a.stats.byMode));
+  C.ok(a.stats.byMode.normal.shots >= 5 && a.stats.byMode.spin.shots === 3 && a.stats.bestMultiKill === 4 && a.stats.kills >= 9 && a.stats.spinEnds.hits === 2 && a.stats.spinEnds.time === 1, '시연(일반+회전): 일반으로 3종 처치, 회전 두 장으로 내 둘레의 넷 처치, 걸으면서 회전 한 장(한 바퀴), 움직이는 3종 처치', 'kills ' + a.stats.kills + ' ' + JSON.stringify(a.stats.byMode));
 
   // (2) 일반 + 관통: 한 줄의 고속 적 넷, 일반 적 다섯 줄(피해가 줄어듦), 잠긴 칸
   a = await record('pierce', 'demo_attack_pierce_auto_input_staged', async ({ page, glide, throwAt }) => {
@@ -1309,6 +1450,18 @@ async function scMisc() {
   await page.keyboard.press('Digit2'); await L.waitTicks(page, 4);
   const au2 = await page.evaluate(() => { const A = window.__LF.app.audio; return { calls: Object.assign({}, A.calls), played: A.played }; });
   C.ok(au2.calls.switch >= 1 && au2.played > au.played, '음소거 해제 후 방식 전환음이 난다', JSON.stringify(au2.calls));
+  // 효과음 크기(V5-18): 소리를 내지 않고 같은 합성 코드를 계산해서 잰다. 귀로 듣는 확인을 대신하지 않는다
+  const lv = await page.evaluate(async () => {
+    const m = window.__LF.measureSfx, o = {};
+    for (const [k, n, a2, t] of [['throwNormal', 'throw', 'normal'], ['throwSpin', 'throw', 'spin'], ['throwPierce', 'throw', 'pierce'], ['hit', 'hit'], ['hitHeavy', 'hitHeavy'], ['kill', 'kill', 1], ['kill2', 'kill', 2], ['kill4x4', 'kill', 4, 4], ['hit4', 'hit', undefined, 4], ['harvest', 'harvest'], ['place', 'place'], ['hurt', 'hurt'], ['fall', 'fall'], ['switch', 'switch']]) o[k] = await m(n, a2, t);
+    return o;
+  });
+  const lvTxt = Object.keys(lv).map((k) => k + ' ' + lv[k].peak + '/' + lv[k].rms).join(', ');
+  const thrMax = Math.max(lv.throwNormal.peak, lv.throwSpin.peak, lv.throwPierce.peak), thrRms = Math.max(lv.throwNormal.rms, lv.throwSpin.rms, lv.throwPierce.rms);
+  C.ok(Object.keys(lv).every((k) => lv[k].peak < 0.98), '효과음 크기: 어느 소리도, 같은 소리 넷이 겹쳐도 최댓값 1 미만(깨지지 않음)', lvTxt);
+  C.ok(lv.hit.peak > thrMax * 1.8 && lv.kill.peak > lv.hit.peak && lv.hit.rms > thrRms * 1.5 && lv.kill.rms > lv.hit.rms * 1.5, '효과음 크기: 투척 < 타격 < 처치(최댓값과 평균 크기 모두)', 'throw ' + thrMax + ' hit ' + lv.hit.peak + ' kill ' + lv.kill.peak);
+  C.ok(lv.hitHeavy.rms > lv.hit.rms * 1.5, '효과음 크기: 중장갑 타격은 일반 타격보다 묵직함(평균 크기 1.5배 이상)', lv.hitHeavy.rms + ' vs ' + lv.hit.rms);
+  C.levels = lv;
   await s.browser.close(); C.ok(s.errors.length === 0, '소리 켠 상태: 콘솔 오류 0', s.errors.join('|'));
 
   // 추락음 + 한글 입력 상태(키 값이 Process로 오는 경우)에서도 물리 키로 동작

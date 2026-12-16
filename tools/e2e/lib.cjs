@@ -8,7 +8,7 @@ const DIST = 'file://' + path.join(ROOT, 'dist', 'index.html');
 const OUT = process.env.LF_EVIDENCE || path.join(ROOT, 'evidence');
 
 async function open(opts) {
-  const o = Object.assign({ width: 1280, height: 720, query: '', video: null, scale: 1, init: null, clock: false }, opts || {});
+  const o = Object.assign({ width: 1280, height: 720, query: '', video: null, scale: 1, init: null, clock: false, html: null }, opts || {});
   const browser = await chromium.launch();
   const ctxOpts = { viewport: { width: o.width, height: o.height }, deviceScaleFactor: o.scale };
   if (o.video) ctxOpts.recordVideo = { dir: o.video, size: { width: o.width, height: o.height } };
@@ -32,7 +32,8 @@ async function open(opts) {
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
   // clock: 브라우저 시계를 시험이 직접 넘긴다(한 프레임씩 화면을 확인하는 용도). adv()로만 시간이 흐른다.
   if (o.clock) await page.clock.install({ time: 0 });
-  await page.goto(DIST + (o.query ? '?' + o.query : ''));
+  // html: 다른 빌드 파일(비교용으로 보존한 이전 빌드)을 열 때만 준다
+  await page.goto((o.html ? 'file://' + path.resolve(o.html) : DIST) + (o.query ? '?' + o.query : ''));
   await page.waitForFunction(() => !!window.__LF);
   if (o.clock) await page.clock.pauseAt(5000);      // 여기서부터 시간은 adv()로만 흐른다
   return { browser, context, page, errors, blocked };
