@@ -42,16 +42,18 @@ function agg(rows) {
     평균발사: m((r) => r.shots).toFixed(1), 맞힌발사율: shots ? Math.round(100 * shotsHit / shots) + '%' : '-', 한장당처치: shots ? (sum((r) => r.kills) / shots).toFixed(2) : '-',
     평균다중처치: m((r) => r.multi).toFixed(1), 최다동시처치: Math.max(...rows.map((r) => r.best)), 평균전환: m((r) => r.switches).toFixed(1), 사이클중앙값초: m((r) => r.cycle).toFixed(2),
     평균추락: m((r) => r.falls).toFixed(2), 평균접촉피해: m((r) => r.contact).toFixed(0), 평균남은발판: m((r) => r.floor).toFixed(0),
-    평균도달구역: m((r) => r.reach).toFixed(0), 평균채취: m((r) => r.harvests).toFixed(1), 평균취소_사거리: m((r) => r.cancelRange).toFixed(1), 평균취소_전방: m((r) => r.cancelFwd).toFixed(1), 자동채취직후추락: sum((r) => r.autoFall),
+    평균도달구역: m((r) => r.reach).toFixed(0), 고립런_닿는구역9칸이하: rows.filter((r) => r.reach <= 9).length + '/' + rows.length, 평균채취: m((r) => r.harvests).toFixed(1), 평균취소_사거리: m((r) => r.cancelRange).toFixed(1), 평균취소_전방: m((r) => r.cancelFwd).toFixed(1), 자동채취직후추락: sum((r) => r.autoFall),
     방식별: modes, 종류별_처치_등장: types, 채취실패_사유별합계: failSum(rows), 위반: sum((r) => r.viol),
   };
 }
 const seeds = []; for (let i = 0; i < N; i++) seeds.push(20261215 + i * 7919);
 const table = {};
-// 시작 공격(회전/관통) × 봇의 방식 사용법(일반만 / 가진 방식만 / 상황에 따라)
+// 시작 공격(회전/관통) × 봇의 방식 사용법(normal 일반만 / skill 가진 방식만 = 회전·관통 강제 / smart 상황에 따라: 들어온 적 둘 이상이 2.0칸 안에 있으면 회전, 적이 한 줄로 서면 관통, 아니면 일반)
 for (const skill of ['spin', 'pierce']) for (const style of ['normal', 'skill', 'smart'])
   table['이동 사격 ' + skill + ' · ' + style] = agg(seeds.map((seed) => runOne({ startSkill: skill }, { seed }, () => makeKiteBot(style))));
-table['이동 사격 spin · smart 구멍감속'] = agg(seeds.map((seed) => runOne({ startSkill: 'spin', holeSlow: true }, { seed }, () => makeKiteBot('smart'))));
+// 구멍 위 적 감속 켬(p2-a3 사용자 평가 권장 설정). 위의 같은 시드·같은 봇 줄(끔)과 짝을 이룬다
+for (const skill of ['spin', 'pierce']) for (const style of ['skill', 'smart'])
+  table['감속 켬 · 이동 사격 ' + skill + ' · ' + style] = agg(seeds.map((seed) => runOne({ startSkill: skill, holeSlow: true }, { seed }, () => makeKiteBot(style))));
 table['이동 사격 spin · smart 지형(QA)'] = agg(seeds.map((seed) => runOne({ startSkill: 'spin', terrain: true }, { seed }, () => makeKiteBot('smart'))));
 table['참고: 일반 적만(p1-b2 구성) · normal'] = agg(seeds.map((seed) => runOne({ startSkill: 'spin' }, { seed, mixFast2: 0, mixFast3: 0, mixHeavy3: 0 }, () => makeKiteBot('normal'))));
 for (const skill of ['spin', 'pierce'])

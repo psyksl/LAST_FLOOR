@@ -2,6 +2,7 @@
 // 게임 규칙은 sim/에만 있고, 여기서는 입력을 틱에 전달하고 결과를 그린다.
 import { BUILD_ID, DEFAULT_CONFIG, makeConfig, makePreset } from './config.js';
 import { createState } from './sim/state.js';
+import { inMap } from './sim/rules.js';
 import { step, cancelPending, makeEnemy } from './sim/step.js';
 import { checkInvariants, floorCount, buildSummary } from './sim/metrics.js';
 import { isFloor } from './sim/grid.js';
@@ -15,20 +16,21 @@ const RESULT_TITLE = { time: '90초 완주', hp: '패배 · HP 0', fall: '패배
 const OPTION_HELP = {
   mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락, 공격 방식을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 30초부터 고속 적, 60초부터 중장갑 적이 섞입니다. 90초를 버티면 완주입니다.' },
   startSkill: {
-    spin: '일반(1번) + 회전(2번). 회전은 쏜 방향에서 시작해 내 주위를 시계 방향으로 한 바퀴 돌며 바깥으로 넓어집니다(약 2.7칸까지, 0.75초). 가까이 붙은 적을 걷어 냅니다. 피해 65, 최대 4마리.',
+    spin: '일반(1번) + 회전(2번). 회전은 클릭한 방향에서 시작해 내 주위를 같은 거리(1.2칸)로 시계 방향 한 바퀴 빠르게 휘두릅니다(0.35초). 걸어가면 같이 따라옵니다. 가까이 붙은 적을 걷어 냅니다. 피해 65, 최대 4마리.',
     pierce: '일반(1번) + 관통(4번). 관통은 좁지만 멀리 가고 줄지어 선 적을 꿰뚫습니다. 피해 75→70→65→60, 최대 4마리, 사거리 10칸.',
   },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
+  holeSlow: { '': '끔: 구멍 위의 적이 느려지지 않습니다.', 1: '켬: 구멍 위에 있는 적의 속도가 0.70배가 됩니다(p2-a1을 해 보셨을 때의 설정).' },
 };
 
 const app = {
   ui: 'menu',             // 'menu' | 'pick' | 'playing' | 'ending' | 'paused' | 'result'
-  sel: { mode: 'slice', startSkill: 'spin', holeSlow: false, terrain: false, start: 'fixed' },
+  sel: { mode: 'slice', startSkill: 'spin', holeSlow: '', terrain: false, start: 'fixed' },   // holeSlow: '' 끔 | '1' 켬
   cfgOverrides: {}, cfg: makeConfig(),
   state: null, cam: null, layout: null,
   loop: null, input: null, audio: makeAudio(),
-  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
-  shakeOn: true,
+  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], chunks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
+  shakeOn: true, dmgNumOn: true,
   vw: 1280, vh: 720, dpr: 1,
   lastT: null, animT: 0, endAt: 0, debug: false, hover: null,
   frames: { n: 0, sum: 0, max: 0, over20: 0, over34: 0 },
@@ -61,7 +63,7 @@ function currentPresetObj(startCx, startCy) {
 }
 function resetFx() {
   const fx = app.fx;
-  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.sparks.length = 0; fx.recoil.clear(); fx.trails.clear();
+  fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.sparks.length = 0; fx.chunks.length = 0; fx.recoil.clear(); fx.trails.clear();
   fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0; fx.holdHint = 0; fx.holdHintShown = false;
 }
 function beginRun(startCx, startCy) {
@@ -109,8 +111,8 @@ function resumeRun() {
 function frameSummaryLine() {
   const f = app.frames;
   if (f.n === 0) return '화면 ' + app.vw + 'x' + app.vh + ' / 프레임 시간 측정 없음';
-  return '화면 ' + app.vw + 'x' + app.vh + ' / 프레임 시간 평균 ' + (1000 * f.sum / f.n).toFixed(1) + 'ms, 최대 ' + (1000 * f.max).toFixed(0) +
-    'ms, 20ms 초과 ' + (100 * f.over20 / f.n).toFixed(1) + '%, 34ms 초과 ' + (100 * f.over34 / f.n).toFixed(1) + '%';
+  return '화면 ' + app.vw + 'x' + app.vh + ' / 프레임 ' + f.n + '개 / 프레임 시간 평균 ' + (1000 * f.sum / f.n).toFixed(1) + 'ms, 최대 ' + (1000 * f.max).toFixed(0) +
+    'ms\n  20ms 초과 ' + f.over20 + '건(' + (100 * f.over20 / f.n).toFixed(2) + '%), 34ms 초과 ' + f.over34 + '건(' + (100 * f.over34 / f.n).toFixed(2) + '%)';
 }
 function showResult() {
   const st = app.state;
@@ -164,10 +166,9 @@ function refreshMenu() {
     const help = dom.menu.querySelector('[data-help="' + key + '"]');
     if (help && OPTION_HELP[key]) help.textContent = OPTION_HELP[key][app.sel[key]] || '';
   }
-  for (const c of dom.menu.querySelectorAll('input[type=checkbox]')) c.checked = !!app.sel[c.getAttribute('data-key')];
   const slice = app.sel.mode === 'slice';
   dom.holeSlowRow.classList.toggle('off', !slice);
-  dom.chkShake.checked = app.shakeOn;
+  dom.chkShake.checked = app.shakeOn; dom.chkDmg.checked = app.dmgNumOn;
 }
 function wireMenu() {
   dom.menu.addEventListener('click', (ev) => {
@@ -177,10 +178,8 @@ function wireMenu() {
     app.sel[key] = b.getAttribute('data-val');
     refreshMenu();
   });
-  for (const c of dom.menu.querySelectorAll('input[type=checkbox]')) {
-    c.addEventListener('change', () => { app.sel[c.getAttribute('data-key')] = c.checked; refreshMenu(); });
-  }
   dom.chkShake.addEventListener('change', () => { app.shakeOn = dom.chkShake.checked; });
+  dom.chkDmg.addEventListener('change', () => { app.dmgNumOn = dom.chkDmg.checked; });
   dom.btnStart.addEventListener('click', startFromMenu);
   dom.btnResume.addEventListener('click', resumeRun);
   dom.btnPauseRestart.addEventListener('click', restartSame);
@@ -260,9 +259,18 @@ function spray(x, y, n, color, speed, size, life, dx, dy, spread) {
     app.fx.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, age: 0, life: life * (0.6 + 0.4 * Math.random()), size, color, delay: 0, tri: false, rot: a, vr: 0 });
   }
 }
-// 타격 연출(p2-a2, V5-18): 효과 수를 늘리기보다 "닿은 순간"을 분명하게 한다.
-// 닿은 프레임에 바로: 닿은 자리의 번쩍임, 충격음, 나아가던 쪽으로 튀는 조각, 박힌 발판의 잔상. 정지 표현이 끝난 뒤: 고리와 처치 조각.
-// 살아남은 적은 밀렸다 돌아오며 부풀고(반동), 처치된 적은 흰 잔상으로 멈췄다가 부서진다. 모두 표시 전용이며 판정 위치·크기·시뮬레이션 시계는 그대로다.
+// 처치 조각(p2-a3): 적의 모양을 부채꼴 n조각으로 나눈다. 정지 표현 동안(age < 0)은 제자리에서 금이 간 채 보이고, 그 뒤 맞은 방향으로 치우쳐 흩어진다.
+function shatter(ev, r, n, stop) {
+  const a0 = Math.random() * 6.283, list = app.fx.chunks;
+  for (let i = 0; i < n; i++) {
+    const a = a0 + i * 6.283 / n, am = a + 3.1416 / n, sp = 1.5 + Math.random() * 1.5;
+    list.push({ x: ev.x, y: ev.y, a, da: 6.283 / n, r, type: ev.enemy, vx: Math.cos(am) * sp + ev.dx * 3.4, vy: Math.sin(am) * sp + ev.dy * 3.4, rot: 0, vr: (Math.random() - 0.5) * 10, age: -stop, life: 0.42 });
+  }
+  if (list.length > 90) list.splice(0, list.length - 90);
+}
+// 타격 연출(p2-a3, V5-19): 효과의 양보다 알아보기 쉬움. 닿은 프레임에 바로: 나아가던 쪽으로 퍼지는 굵은 충격 모양, 충격음, 튀는 조각, 박힌 발판의 잔상, 피해 숫자.
+// 살아남은 적은 제 색과 윤곽을 유지한 채 맞은 쪽이 밝게 빛나고 찌그러졌다 돌아온다. 처치된 적은 제 색의 큰 조각으로 금이 갔다가 맞은 방향으로 부서진다.
+// 모두 표시 전용이며 판정 위치·크기·시뮬레이션 시계는 그대로다.
 function onSimEvents(events) {
   const fx = app.fx, A = app.audio, c = app.cfg;
   const stopOf = (ms) => Math.min(80, Math.max(0, ms)) / 1000;      // 정지 표현은 0~80ms 범위
@@ -278,27 +286,33 @@ function onSimEvents(events) {
         const ix = od > 1e-6 ? ev.hx + ox / od * reach : ev.x, iy = od > 1e-6 ? ev.hy + oy / od * reach : ev.y;
         if (kill) sfxKill(A, ev.chain); else if (heavy) sfxHitHeavy(A); else sfxHit(A);
         fx.shake = Math.max(fx.shake, kill ? 1 : (heavy ? 0.85 : 0.7));
-        fx.sparks.push({ x: ix, y: iy, dx: ev.dx, dy: ev.dy, age: 0, life: kill ? 0.13 : 0.10, size: kill ? (multi ? 0.95 : 0.78) : (heavy ? 0.62 : 0.52), rgb: heavy && !kill ? '255,190,120' : '255,240,170' });
-        fx.ghosts.push({ x: ev.hx, y: ev.hy, age: 0, life: stop, mode: ev.mode, rot: ev.mode === 'pierce' ? Math.atan2(ev.dy, ev.dx) : 0.5 });
+        fx.sparks.push({ x: ix, y: iy, dx: ev.dx, dy: ev.dy, age: 0, life: kill ? 0.20 : 0.16, size: kill ? (multi ? 0.95 : 0.78) : (heavy ? 0.62 : 0.52), rgb: heavy && !kill ? '255,190,120' : '255,240,170' });
+        if (ev.mode === 'normal') fx.ghosts.push({ x: ev.hx, y: ev.hy, age: 0, life: stop, mode: ev.mode, rot: 0.5 });   // 일반 발판은 닿은 자리에 박혀 멈춘다(회전·관통은 계속 나아가므로 잔상을 남기지 않는다)
         spray(ix, iy, kill ? 6 : 5, heavy && !kill ? '#d9c2a8' : '#fff3c4', kill ? 9 : 7.5, 0.085, 0.20, ev.dx, ev.dy, heavy && !kill ? 2.4 : 1.1);
+        if (app.dmgNumOn) {          // 피해 숫자: 이 공격이 준 피해(남은 HP를 넘는 부분도 포함한 값). 같은 자리에 잇달아 뜨면 위로 쌓는다
+          let ty = ev.y - r;       // 가까이 뜬 다른 숫자(다른 적의 것 포함)와 겹치면 한 줄씩 위로 올린다
+          for (let n = 0; n < 4 && fx.texts.some((t) => t.dmg && t.age < 0.3 && Math.abs(t.x - ev.x) < 0.62 && Math.abs(t.y - ty) < 0.30); n++) ty -= 0.32;
+          fx.texts.push({ x: ev.x, y: ty, text: String(ev.dmg), age: 0, life: 0.45, dmg: true, kill });
+          if (fx.texts.length > 24) fx.texts.shift();
+        }
         if (!kill) {
-          fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.18, amp: heavy ? 0.14 : 0.30 });
+          fx.recoil.set(ev.id, { dx: ev.dx, dy: ev.dy, age: 0, life: 0.18, amp: heavy ? 0.14 : 0.30, side: Math.atan2(-oy, -ox) });   // side = 적에게서 본 발판 쪽
           fx.rings.push({ x: ix, y: iy, age: 0, life: 0.16, r0: 0.10, r1: heavy ? 0.75 : 0.55, rgb: heavy ? '255,200,150' : '255,235,215' });
           break;
         }
         fx.recoil.delete(ev.id);
-        fx.ghosts.push({ x: ev.x, y: ev.y, age: 0, life: stop, enemy: ev.enemy, r });          // 죽은 적의 흰 잔상만 잠깐 멈춰 보인다
+        shatter(ev, r, heavy ? 6 : 5, stop);                                                   // 죽은 적은 제 색의 큰 조각으로 멈췄다가 부서진다
         fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.22, r0: r, r1: r + (multi ? 1.0 : 0.7), rgb: '255,200,170' });
-        burst(ev.x, ev.y, heavy ? 16 : 11, col[0], 6.0, r * 0.42, 0.42, stop, true, ev.dx, ev.dy);
-        burst(ev.x, ev.y, 4, col[1], 3.4, r * 0.34, 0.36, stop, true, ev.dx, ev.dy);
+        burst(ev.x, ev.y, 5, col[1], 4.0, r * 0.26, 0.34, stop, true, ev.dx, ev.dy);
         if (multi) {                // 한 장으로 둘 이상: 금색 고리와 "×N"
           fx.rings.push({ x: ev.x, y: ev.y, age: -stop, life: 0.30, r0: r, r1: r + 1.5, rgb: '255,227,107' });
           fx.texts.push({ x: ev.x, y: ev.y, text: '×' + ev.chain, age: 0, life: 0.8 });
         }
         break;
       }
-      case 'miss': burst(ev.x, ev.y, 4, '#a9c0d8', 2.0, 0.09, 0.22, 0); break;
-      case 'projEnd': burst(ev.x, ev.y, 3, '#a9c0d8', 1.6, 0.08, 0.18, 0); break;
+      case 'miss': case 'projEnd':      // 끝난 자리의 작은 조각. 회전이 맵 밖에서 끝났으면 그리지 않는다
+        if (inMap(c, ev.x, ev.y)) burst(ev.x, ev.y, ev.type === 'miss' ? 4 : 3, '#a9c0d8', 1.8, 0.085, 0.20, 0);
+        break;
       case 'harvestDone':
         sfxHarvest(A);
         if (!fx.holdHintShown) { fx.holdHintShown = true; fx.holdHint = 3.2; }        // 발판을 처음 들었을 때 한 번
@@ -320,7 +334,7 @@ function trackTrails(st) {
   for (const q of st.projectiles) {
     if (!q.orbit) continue;
     let tr = fx.trails.get(q.tileId);
-    if (!tr) { tr = { pts: [], life: 0.30, live: true }; fx.trails.set(q.tileId, tr); }
+    if (!tr) { tr = { pts: [], life: 0.11, live: true }; fx.trails.set(q.tileId, tr); }     // 짧은 호(한 바퀴 0.35초의 3분의 1쯤)
     tr.live = true; tr.pts.push({ x: q.x, y: q.y, age: 0 });
   }
 }
@@ -336,6 +350,12 @@ function updateFx(dt) {
     for (let i = list.length - 1; i >= 0; i--) { list[i].age += dt; if (list[i].age >= list[i].life) list.splice(i, 1); }
   }
   for (const [id, rc] of fx.recoil) { rc.age += dt; if (rc.age >= rc.life) fx.recoil.delete(id); }
+  for (let i = fx.chunks.length - 1; i >= 0; i--) {
+    const ch = fx.chunks[i];
+    ch.age += dt;
+    if (ch.age > 0) { ch.x += ch.vx * dt; ch.y += ch.vy * dt; ch.rot += ch.vr * dt; ch.vx *= 0.93; ch.vy *= 0.93; }
+    if (ch.age >= ch.life) fx.chunks.splice(i, 1);
+  }
   for (const [id, tr] of fx.trails) {
     for (const q of tr.pts) q.age += dt;
     while (tr.pts.length && tr.pts[0].age >= tr.life) tr.pts.shift();
@@ -448,9 +468,10 @@ function applyParams(pm) {
   const s = app.sel;
   if (pm.mode === 'slice' || pm.mode === 'practice') s.mode = pm.mode;
   if (pm.skill === 'spin' || pm.skill === 'pierce') s.startSkill = pm.skill;
-  if (pm.holeSlow === '1') s.holeSlow = true;
+  if (pm.holeSlow === '1') s.holeSlow = '1';
   if (pm.terrain === '1') s.terrain = true;          // 자체 QA 전용(메뉴에 없음)
   if (pm.shake === '0') app.shakeOn = false;
+  if (pm.dmgnum === '0') app.dmgNumOn = false;
   if (pm.start === 'pick') s.start = 'pick';
   if (pm.debug === '1') app.debug = true;
   if (pm.mute === '1') app.audio.muted = true;
@@ -466,7 +487,7 @@ function boot() {
   canvasEl = document.getElementById('cv');
   ctx2d = canvasEl.getContext('2d');
   for (const id of ['menu', 'pause', 'result', 'btnStart', 'btnResume', 'btnPauseRestart', 'btnPauseEnd', 'btnPauseMenu',
-    'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake']) dom[id] = document.getElementById(id);
+    'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake', 'chkDmg']) dom[id] = document.getElementById(id);
   dom.buildTag.textContent = 'P2-A 조정 빌드 · ' + BUILD_ID;
   app.input = createInput(canvasEl, { onKey: onKeyGlobal, onMouseDown: onMouseDownGlobal, onBlur: pauseRun });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRun(); });

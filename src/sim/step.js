@@ -5,7 +5,7 @@ import { HOLE, inBounds, isFloor, cellOf } from './grid.js';
 import {
   harvestBlockReason, inForwardGuard, moveDir, smartCandidate,
   placeBlockReason, rescueAllowed, findRespawnCell,
-  SLOT_MODES, MODE_ORDER, modeSpec, enemySpec, spinOffset, ORBIT_SUB,
+  SLOT_MODES, MODE_ORDER, modeSpec, enemySpec, spinOffset, ORBIT_SUB, inMap,
 } from './rules.js';
 
 const EPS = 1e-9;
@@ -232,7 +232,7 @@ function fire(state) {
   const pr = { x: p.x, y: p.y, px: p.x, py: p.y, dx, dy, dist: 0, tileId: tile.id, bornAt: state.time,
     mode, dmg: spec.dmg, radius: spec.radius, speed: spec.speed, range: spec.range, maxHits: spec.dmg.length, hitIds: [], kills: 0 };
   if (spec.orbit) {
-    // 회전(나선): 시작 각과 궤적 값을 발사 순간에 기록한다. 중심(cx, cy)은 틱마다 플레이어 위치를 따라간다.
+    // 회전: 시작 각과 궤적 값을 발사 순간에 기록한다. 중심(cx, cy)은 틱마다 플레이어 위치를 따라간다.
     pr.orbit = spec.orbit; pr.a0 = Math.atan2(dy, dx); pr.k = 0; pr.cx = p.x; pr.cy = p.y;
     const o = spinOffset(pr.orbit, pr.a0, 0);
     pr.x = pr.px = p.x + o.x; pr.y = pr.py = p.y + o.y;
@@ -303,7 +303,7 @@ function handleActions(state, inp) {
 
 // ---------- 투사체 ----------
 // 일반은 첫 적에서 끝난다. 관통은 최대 타격 수만큼 맞히거나 사거리 끝·맵 밖에서 끝난다(발판은 끝날 때 한 번만 SPENT).
-// 회전은 플레이어 주위를 도는 나선을 따라가며 최대 타격 수·한 바퀴 끝·맵 밖·플레이어 추락 중 먼저 온 것에서 끝난다.
+// 회전은 플레이어 주위의 고정 반경 원을 한 바퀴 돌며 최대 타격 수·한 바퀴 끝·플레이어 추락 중 먼저 온 것에서 끝난다. 맵 밖 구간은 판정하지 않는다.
 // 한 틱에 여러 적과 닿으면 가까운(경로에서 먼저 닿는) 순서, 같으면 ID가 작은 쪽이 먼저다. 같은 적은 한 발에 한 번만 맞는다.
 // 이번 틱에 죽은 적은 틱이 끝날 때 치운다(같은 틱에 겹쳐 온 다른 발판은 그 적에 맞는다. p1-b2와 같다).
 
@@ -312,6 +312,7 @@ function firstContact(state, pr, ux, uy, len) {
   let bestT = Infinity, bestE = null;
   for (const e of state.enemies) {
     if (pr.hitIds.length > 0 && pr.hitIds.indexOf(e.id) >= 0) continue;
+    if (pr.orbit && !inMap(state.cfg, e.x, e.y)) continue;   // 회전은 맵 밖(문으로 들어오는 중)의 적을 맞히지 않는다
     const hitR = pr.radius + e.r;
     const ox = e.x - pr.x, oy = e.y - pr.y;
     const proj = ox * ux + oy * uy;
@@ -345,7 +346,17 @@ function applyHit(state, pr, e, ux, uy) {
   return pr.hitIds.length >= pr.maxHits;
 }
 
-// 회전 발판 한 틱. 끝났으면 이유('hits' | 'time' | 'out' | 'fall'), 아니면 ''.
+// 선분 (x, y) + u·t (0 ≤ t ≤ len) 가운데 맵 사각형 안에 있는 구간 [a, b]. 없으면 null.
+function clipToMap(cfg, x, y, ux, uy, len) {
+  let a = 0, b = len;
+  for (const [p, d, hi] of [[x, ux, cfg.mapW], [y, uy, cfg.mapH]]) {
+    if (Math.abs(d) < 1e-12) { if (p < 0 || p > hi) return null; continue; }
+    a = Math.max(a, Math.min(-p / d, (hi - p) / d)); b = Math.min(b, Math.max(-p / d, (hi - p) / d));
+  }
+  return a <= b ? [a, b] : null;
+}
+// 회전 발판 한 틱. 끝났으면 이유('hits' | 'time' | 'fall'), 아니면 ''.
+// 맵 밖으로 나가도 끝나지 않는다. 구간마다 맵 안쪽 부분만 충돌을 검사한다(밖에 있는 동안은 맞히지 않고, 다시 들어오면 맞힌다).
 function moveOrbit(state, pr) {
   const p = state.player, cfg = state.cfg, o = pr.orbit;
   // 회전 중에 추락이 확정됐거나 쓰러졌으면 회전만 끝낸다(복귀 순간 궤적이 건너뛰며 맞히는 일을 막는다). 발판은 그대로 소모된다.
@@ -354,17 +365,21 @@ function moveOrbit(state, pr) {
   for (let j = 1; j <= ORBIT_SUB; j++) {
     const f = j / ORBIT_SUB, off = spinOffset(o, pr.a0, k0 + f);
     const tx = c0x + (p.x - c0x) * f + off.x, ty = c0y + (p.y - c0y) * f + off.y;
-    let len = Math.hypot(tx - pr.x, ty - pr.y);
-    if (len > 1e-12) { pr.dx = (tx - pr.x) / len; pr.dy = (ty - pr.y) / len; }
-    for (;;) {
-      const c = firstContact(state, pr, pr.dx, pr.dy, len);
-      if (!c) break;
-      pr.x += pr.dx * c.t; pr.y += pr.dy * c.t;
-      if (applyHit(state, pr, c.e, pr.dx, pr.dy)) return 'hits';
-      len = Math.max(0, len - c.t);
+    const full = Math.hypot(tx - pr.x, ty - pr.y);
+    if (full > 1e-12) { pr.dx = (tx - pr.x) / full; pr.dy = (ty - pr.y) / full; }
+    const seg = clipToMap(cfg, pr.x, pr.y, pr.dx, pr.dy, full);
+    if (seg) {
+      pr.x += pr.dx * seg[0]; pr.y += pr.dy * seg[0];
+      let len = seg[1] - seg[0];
+      for (;;) {
+        const c = firstContact(state, pr, pr.dx, pr.dy, len);
+        if (!c) break;
+        pr.x += pr.dx * c.t; pr.y += pr.dy * c.t;
+        if (applyHit(state, pr, c.e, pr.dx, pr.dy)) return 'hits';
+        len = Math.max(0, len - c.t);
+      }
     }
     pr.x = tx; pr.y = ty;
-    if (pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH) return 'out';
   }
   pr.k = k0 + 1; pr.cx = p.x; pr.cy = p.y;
   return pr.k >= o.ticks ? 'time' : '';

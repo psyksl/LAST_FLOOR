@@ -2,7 +2,7 @@
 import { isFloor } from '../../src/sim/grid.js';
 import { modeSpec, SLOT_MODES } from '../../src/sim/rules.js';
 
-const SPIN_NEAR = 2.6;   // 자동 입력이 회전(나선)을 쓰는 거리(칸). 궤적 끝 반경 2.7칸 바로 안쪽
+const SPIN_NEAR = 2.0;   // 자동 입력이 회전을 쓰는 거리(칸). 일반 적이 닿는 띠의 바깥 끝(2.15칸) 바로 안쪽
 const DIRS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 function nearestEnemy(state) {
@@ -137,7 +137,7 @@ export function makeKiteBot(style) {
       const sp = modeSpec(cfg, skill), ux = (target.x - p.x) / td, uy = (target.y - p.y) / td;
       let n = 0;
       for (const e of state.enemies) {
-        if (skill === 'spin') { if (e.entered && Math.hypot(e.x - p.x, e.y - p.y) < SPIN_NEAR) n++; continue; }   // 회전(나선): 내 둘레 가까이에 붙은 적
+        if (skill === 'spin') { if (e.entered && Math.hypot(e.x - p.x, e.y - p.y) < SPIN_NEAR) n++; continue; }   // 회전: 내 둘레 가까이에 붙은 적
         const ox = e.x - p.x, oy = e.y - p.y, along = ox * ux + oy * uy;
         if (along > 0 && along < sp.range && Math.abs(ox * uy - oy * ux) < sp.radius + e.r + 0.4) n++;      // 관통: 조준선 가까이에 줄지은 적
       }

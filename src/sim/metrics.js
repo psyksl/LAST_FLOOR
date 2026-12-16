@@ -78,6 +78,23 @@ export function reachableRegionSize(state) {
   return n;
 }
 
+// 종료 기록용: 마지막 안전 칸의 둘레와 작은 최종 맵. '#' 바닥, '.' 구멍, 'P' 플레이어가 있는 칸, 'S' 마지막 안전 칸(P와 다를 때).
+export function finalMapLines(state) {
+  const g = state.grid, p = state.player, sx = p.lastSafeCx, sy = p.lastSafeCy;
+  const pcx = Math.floor(p.x), pcy = Math.floor(p.y);
+  const side = (dx, dy) => (sx + dx < 0 || sy + dy < 0 || sx + dx >= g.w || sy + dy >= g.h ? '벽' : (isFloor(g, sx + dx, sy + dy) ? '바닥' : '구멍'));
+  let diag = 0;
+  for (const d of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) if (isFloor(g, sx + d[0], sy + d[1])) diag++;
+  const lines = ['마지막 안전 칸 (' + sx + ',' + sy + '): 위 ' + side(0, -1) + ' · 오른쪽 ' + side(1, 0) + ' · 아래 ' + side(0, 1) + ' · 왼쪽 ' + side(-1, 0) + ' · 대각선 바닥 ' + diag + '칸',
+    '최종 맵 (# 바닥, . 구멍, P 플레이어, S 마지막 안전 칸)', '  "걸어서 닿는 구역"은 S에서 변으로 이어진 바닥만 센다(대각선만 닿은 칸은 제외)'];
+  for (let cy = 0; cy < g.h; cy++) {
+    let row = '';
+    for (let cx = 0; cx < g.w; cx++) row += cx === pcx && cy === pcy ? 'P' : (cx === sx && cy === sy ? 'S' : (isFloor(g, cx, cy) ? '#' : '.'));
+    lines.push(row);
+  }
+  return lines;
+}
+
 function median(arr) {
   if (arr.length === 0) return null;
   const a = arr.slice().sort((x, y) => x - y);
@@ -105,6 +122,8 @@ export function buildSummary(state, buildId) {
       ' · 처치 ' + b.kills + ' · 한 장당 처치 ' + (b.shots > 0 ? (b.kills / b.shots).toFixed(2) : '-');
   };
   const shotsHit = s.byMode.normal.shotsHit + s.byMode.spin.shotsHit + s.byMode.pierce.shotsHit;
+  // 끝났을 때 아직 날고 있던 발판. 발사 = 맞힌 발사 + 빗나감 + 비행 중(아직 못 맞힘)
+  const fly = (m, hit) => state.projectiles.filter((q) => (!m || q.mode === m) && (hit == null || (q.hitIds.length > 0) === hit)).length;
   const med = median(s.cycleTimes);
   const perMin = (n) => (mins > 0 ? (n / mins).toFixed(1) : '-');
   const selfFalls = s.falls.filter((f) => f.selfRecent).length;
@@ -118,11 +137,13 @@ export function buildSummary(state, buildId) {
       ', 중장갑 ' + s.killsByType.heavy + '/' + s.spawnedByType.heavy,
     '발사 ' + s.shots + ' (분당 ' + perMin(s.shots) + ') / 한 마리 이상 맞힌 발사 ' + shotsHit + ' / 빗나감 ' + s.misses +
       ' / 명중률 ' + (shotsHit + s.misses > 0 ? Math.round(100 * shotsHit / (shotsHit + s.misses)) + '%' : '-') + ' / 맞힌 횟수 합계 ' + s.hits,
+    '종료 시 비행 중 ' + fly() + ' (일반 ' + fly('normal') + ' · 회전 ' + fly('spin') + ' · 관통 ' + fly('pierce') + ', 이 가운데 이미 맞힌 것 ' + fly('', true) + ')',
+    '  발사 ' + s.shots + ' = 맞힌 발사 ' + shotsHit + ' + 빗나감 ' + s.misses + ' + 비행 중 못 맞힘 ' + fly('', false) + ' (명중률은 비행 중인 발사를 빼고 계산)',
     '발판 한 장당 처치 ' + (s.shots > 0 ? (s.kills / s.shots).toFixed(2) : 'N/A') + ' / 한 발로 2마리 이상 처치 ' + s.multiKillShots + '회 (최대 ' + s.bestMultiKill + '마리) / 방식 전환 ' + s.modeSwitches + '회',
     '방식별: ' + modeLine('normal'),
     '        ' + modeLine('spin'),
     '        ' + modeLine('pierce'),
-  ].concat(state.owned.spin ? ['회전이 끝난 이유: 네 번째 명중 ' + s.spinEnds.hits + ' · 한 바퀴 ' + s.spinEnds.time + ' · 맵 밖 ' + s.spinEnds.out + ' · 추락 ' + s.spinEnds.fall] : [], [
+  ].concat(state.owned.spin ? ['회전이 끝난 이유: 네 번째 명중 ' + s.spinEnds.hits + ' · 한 바퀴 ' + s.spinEnds.time + ' · 추락 ' + s.spinEnds.fall + ' · 비행 중 ' + fly('spin') + ' (합계 ' + s.byMode.spin.shots + ' = 회전 투척)'] : [], [
     '채취 ' + (s.harvestManual + s.harvestAuto) + ' (정밀 ' + s.harvestManual + ', 자동 ' + s.harvestAuto + ')' +
       ' / 실패 ' + fmtCounts(s.harvestFails) + ' / 취소 ' + fmtCounts(s.harvestCancels),
     '설치 ' + s.places + ' / 설치 실패 ' + fmtCounts(s.placeFails) + ' / 되돌린 채취 ' + s.undoneHarvests,
@@ -133,10 +154,10 @@ export function buildSummary(state, buildId) {
     '남은 발판 ' + floor + '/' + state.initialTiles + ' (' + (100 * floor / state.initialTiles).toFixed(1) + '%) / 걸어서 닿는 구역 ' + reachableRegionSize(state) + '칸',
     '추락 ' + s.falls.length + ' (방금 판 구멍 ' + selfFalls + ', 연쇄 ' + s.chainFalls + ', 자동 채취 직후 ' + s.autoHarvestThenFall + ')' +
       (s.falls.length ? ' 위치 ' + s.falls.map((f) => '(' + f.cx + ',' + f.cy + ')').join(' ') : ''),
-    '받은 피해: 접촉 ' + s.contactDamage + ' (' + s.contactHits + '회) / 추락 ' + Math.round(s.fallDamage),
+    '받은 피해: 접촉 ' + s.contactDamage + ' (' + s.contactHits + '회) / 추락 ' + Math.round(s.fallDamage) + ' (맞은 피해의 합계. 최대 HP를 넘을 수 있다)',
     '실측 속도(칸/초): 플레이어 최대 ' + s.maxPlayerSpeed.toFixed(2) + ' / 적 최대 ' + s.maxEnemySpeed.toFixed(2),
     '적이 구멍 위에 있던 시간 비율 ' + (s.enemyTicks > 0 ? (100 * s.enemyHoleTicks / s.enemyTicks).toFixed(1) + '%' : '-') +
       ' / 자원 고갈 상태 ' + (s.exhaustedTicks / cfg.tickHz).toFixed(1) + '초',
-  ]);
+  ], finalMapLines(state));
   return lines.join('\n');
 }

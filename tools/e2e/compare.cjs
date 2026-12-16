@@ -7,16 +7,16 @@ const fs = require('fs');
 const cp = require('child_process');
 
 const Q = (o) => Object.keys(o).map((k) => k + '=' + o[k]).join('&');
-// 회전(나선) 궤적 위의 점(현재 빌드의 명세 값). 이전 빌드에도 같은 자리에 적을 세운다.
-function spiralPt(P, aim, f) {
-  const a0 = Math.atan2(aim[1] - P.y, aim[0] - P.x), a = a0 + Math.PI * 2 * f, r = 0.7 + 2.0 * f;
+// 회전 궤적(p2-a3: 플레이어 둘레 반경 1.2칸의 원) 위의 점. 이전 빌드에도 같은 자리에 적을 세운다.
+function circlePt(P, aim, f, rr) {
+  const a0 = Math.atan2(aim[1] - P.y, aim[0] - P.x), a = a0 + Math.PI * 2 * f, r = rr || 1.2;
   return [P.x + Math.cos(a) * r, P.y + Math.sin(a) * r];
 }
 
 async function film(html, dir) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
-  const s = await L.open({ clock: true, html, query: Q({ auto: 1, mode: 'practice', mute: 1, skill: 'spin' }) });
-  const page = s.page;
+  let s = await L.open({ clock: true, html, query: Q({ auto: 1, mode: 'practice', mute: 1, skill: 'spin' }) });
+  let page = s.page;
   let n = 0, hitsSeen = 0; const marks = [], hitFrames = [];
   const frame = async () => {
     await L.adv(page, 1);
@@ -51,54 +51,42 @@ async function film(html, dir) {
   await throwAt(13.5, 9.5);
   await throwAt(13.5, 9.5, 70);
 
-  // 장면 2. 회전: 내 둘레에 일반 적 넷(현재 빌드의 나선 궤적 위). 두 장을 던진다
-  mark('2 회전: 내 둘레의 일반 적 넷에 두 장');
+  // 장면 2. 회전: 내 둘레 1.2칸에 일반 적 넷. 두 장을 던진다
+  mark('2 회전: 내 둘레 1.2칸의 일반 적 넷에 두 장');
   const aim = [6.5, 8.3];
-  await stage([0.15, 0.40, 0.65, 0.90].map((f) => ['normal', ...spiralPt(P, aim, f)]));
+  await stage([0.2, 0.4, 0.6, 0.8].map((f) => ['normal', ...circlePt(P, aim, f)]));
   await cursor(aim[0], aim[1], 30);
   await page.keyboard.press('Digit2'); await run(40);
   await throwAt(aim[0], aim[1], 80);
   await throwAt(aim[0], aim[1], 100);
-  await page.keyboard.press('Digit1'); await run(20);
+  await page.evaluate(() => { window.__LF.app.state.enemies.length = 0; }); await run(10);      // 남은 적을 치운다(자체 QA용 정리)
 
-  // 장면 3. 표시: 빈손의 채취 후보 → 든 채로 설치할 수 있는 구멍 → 멀어져 설치할 수 없는 구멍
-  mark('3 표시: 채취 후보, 설치할 수 있는 구멍, 설치할 수 없는 구멍');
-  await cursor(9.5, 12.0, 50);                // 빈손: 아래쪽 칸이 채취 후보
-  await cursor(11.5, 11.5, 40);
-  await cursor(9.5, 12.0, 20);
-  await lmb(); await run(40);                 // 채취 → 보유
-  // 가까운 구멍 하나(H)와, 구멍 없이 걸어갈 수 있는 방향을 상태에서 고른다(두 빌드의 상태가 같으므로 같은 것이 골라진다)
-  const plan = await page.evaluate(() => {
-    const st = window.__LF.app.state, g = st.grid, p = st.player, pcx = Math.floor(p.x), pcy = Math.floor(p.y);
-    const hole = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && g.tile[y * g.w + x] === -1;
-    let best = null;
-    for (const [dx, dy, keys] of [[0, -1, ['KeyW']], [-1, 0, ['KeyA']], [1, 0, ['KeyD']], [0, 1, ['KeyS']], [-1, -1, ['KeyA', 'KeyW']], [1, -1, ['KeyD', 'KeyW']], [-1, 1, ['KeyA', 'KeyS']], [1, 1, ['KeyD', 'KeyS']]]) {
-      const len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len;
-      let clear = true; for (let d = 0.1; d <= 3.4; d += 0.1) if (hole(Math.floor(p.x + ux * d), Math.floor(p.y + uy * d))) clear = false;
-      if (!clear) continue;
-      for (let y = pcy - 2; y <= pcy + 2; y++) for (let x = pcx - 2; x <= pcx + 2; x++) {
-        if (!hole(x, y) || Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) > 1.9) continue;
-        const far = Math.hypot(x + 0.5 - (p.x + ux * 2.6), y + 0.5 - (p.y + uy * 2.6));
-        if (far > 2.4 && far < 4.2 && (!best || far > best.far)) best = { keys, hx: x, hy: y, far };
-      }
-    }
-    return best;
-  });
-  if (!plan) throw new Error('설치 표시 장면을 만들 수 없음(가까운 구멍이나 빈 길이 없음)');
-  const H = [plan.hx + 0.5, plan.hy + 0.5], OPP = { KeyW: 'KeyS', KeyS: 'KeyW', KeyA: 'KeyD', KeyD: 'KeyA' }, back = plan.keys.map((k) => OPP[k]);
-  const hold = async (keys, k) => { for (const c of keys) await page.keyboard.down(c); await run(k); for (const c of keys) await page.keyboard.up(c); };
-  await cursor(H[0], H[1], 70);               // 가까운 구멍(설치 가능)
-  await hold(plan.keys, 35);
-  await cursor(H[0], H[1], 90);               // 멀어진 같은 구멍(설치 불가)
-  await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await run(80);       // 우클릭 실패 안내
-  await hold(back, 35);
-  await cursor(H[0], H[1], 50);
-  await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await run(60);       // 설치
-
-  const info = await page.evaluate(() => { const a = window.__LF.app, st = a.state; return { build: window.__LF.buildId, stats: { shots: st.stats.shots, hits: st.stats.hits, kills: st.stats.kills, byMode: st.stats.byMode, places: st.stats.places, placeFails: st.stats.placeFails }, violations: a.invariantViolations.slice() }; });
-  info.plan = plan;
+  // 장면 3. 회전: 몸에 붙은 적(접촉 거리 0.65칸) 셋과 조금 떨어진 적(1.6칸) 하나. 두 장을 던진다
+  mark('3 회전: 몸에 붙은 적 셋(0.65칸)과 1.6칸 떨어진 적 하나에 두 장');
+  await stage([['normal', ...circlePt(P, aim, 0.30, 0.65)], ['normal', ...circlePt(P, aim, 0.55, 0.65)], ['normal', ...circlePt(P, aim, 0.80, 0.65)], ['normal', ...circlePt(P, aim, 0.45, 1.6)]]);
+  await run(30);
+  await throwAt(aim[0], aim[1], 80);
+  await throwAt(aim[0], aim[1], 100);
+  const first = await page.evaluate(() => { const a = window.__LF.app, st = a.state; return { stats: { shots: st.stats.shots, hits: st.stats.hits, kills: st.stats.kills, byMode: st.stats.byMode, spinEnds: st.stats.spinEnds }, violations: a.invariantViolations.slice() }; });
+  const errs1 = s.errors.slice();
   await s.browser.close();
-  return { frames: n, marks, info, errors: s.errors, hitFrames, clips };
+
+  // 장면 4. 벽에 붙어서 회전(새로 연 연습 판, 왼쪽 벽 바로 옆에서 시작): 오른쪽·아래·위에 일반 적 하나씩. 오른쪽을 겨눠 두 장
+  s = await L.open({ clock: true, html, query: Q({ auto: 1, mode: 'practice', mute: 1, skill: 'spin', sx: 0, sy: 10 }) });
+  page = s.page; hitsSeen = 0;
+  await L.adv(page, 6);
+  mark('4 벽에 붙어서 회전: 오른쪽·아래·위의 일반 적 셋에 두 장');
+  await page.keyboard.press('Digit2'); await run(30);
+  await stage([['normal', 1.7, 10.5], ['normal', 0.5, 11.7], ['normal', 0.5, 9.3]]);
+  await run(30);
+  const throwWall = async (hx, hy, after) => { await cursor(hx, hy, 8); await page.keyboard.press('KeyE'); await run(34); await cursor(3.5, 10.5, 16); await lmb(); await run(after); };      // 적이 없는 칸을 E로 들고 오른쪽을 겨눠 쏜다
+  await throwWall(1.5, 11.5, 80);
+  await throwWall(1.5, 9.5, 100);
+
+  const info = await page.evaluate(() => { const a = window.__LF.app, st = a.state; return { build: window.__LF.buildId, stats: { shots: st.stats.shots, hits: st.stats.hits, kills: st.stats.kills, byMode: st.stats.byMode, spinEnds: st.stats.spinEnds }, violations: a.invariantViolations.slice() }; });
+  info.first = first; info.wall = info.stats; delete info.stats;
+  await s.browser.close();
+  return { frames: n, marks, info, errors: errs1.concat(s.errors), hitFrames, clips };
 }
 
 (async () => {

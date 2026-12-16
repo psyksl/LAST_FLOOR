@@ -151,23 +151,23 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
   // 조준선: 빈손이면 없다. 채취하는 동안 서서히 나타나고, 들고 있으면 현재 공격 방식의 폭과 사거리로 그린다.
   const aimA = h.state === 'held' ? 1 : (h.state === 'harvesting' ? Math.min(1, Math.max(0, (state.time - h.t0) / cfg.harvestTime)) : 0);
   if (p.status === 'alive' && aimA > 0 && state.mode === 'spin') {
-    // 회전(나선): 직선 띠가 아니라 발판 중심이 지나갈 길을 얇은 점선으로 보여 준다. 시작 자리에는 발판 크기의 원, 길 중간과 끝에는 도는 방향 화살촉.
-    // 한꺼번에 전부 때리는 공격으로 보이지 않게 면을 칠하지 않는다. 맵 밖으로 나가는 곳에서 끊긴다(실제 발판도 거기서 끝난다).
+    // 회전(p2-a3): 발판 중심이 도는 길(반경이 고정된 원)을 얇은 점선으로, 발판이 실제로 닿는 띠의 안팎 경계를 더 옅은 실선으로 보여 준다.
+    // 시작 자리에는 발판 크기의 원, 4분의 1바퀴 자리에는 도는 방향 화살촉. 면은 칠하지 않는다. 맵 밖 부분은 그리지 않는다(실제 발판도 밖에서는 맞히지 않는다).
     const spec = modeSpec(cfg, 'spin'), rgb = MODE_RGB.spin, pts = spinPreviewPath(cfg, ppx, ppy, p.aimX, p.aimY), n = pts.length;
+    ctx.save(); ctx.beginPath(); ctx.rect(W(0), H(0), cfg.mapW * sc, cfg.mapH * sc); ctx.clip();
+    ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.26 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * 0.02);
+    for (const rr of [spec.orbit.r - spec.radius, spec.orbit.r + spec.radius]) { ctx.beginPath(); ctx.arc(W(ppx), H(ppy), rr * sc, 0, Math.PI * 2); ctx.stroke(); }
     ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.62 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1.5, sc * 0.035);
-    ctx.setLineDash([sc * 0.20, sc * 0.13]);
-    ctx.beginPath(); ctx.moveTo(W(pts[0].x), H(pts[0].y));
-    for (let i = 1; i < n; i++) ctx.lineTo(W(pts[i].x), H(pts[i].y));
+    ctx.setLineDash([sc * 0.20, sc * 0.13]); ctx.beginPath();
+    for (let i = 0, pen = false; i < n; i++) { if (pts[i].out) { pen = false; continue; } if (pen) ctx.lineTo(W(pts[i].x), H(pts[i].y)); else ctx.moveTo(W(pts[i].x), H(pts[i].y)); pen = true; }
     ctx.stroke(); ctx.setLineDash([]);
+    const i = n >> 2, a = Math.atan2(pts[i].y - pts[i - 2].y, pts[i].x - pts[i - 2].x), hx = W(pts[i].x), hy = H(pts[i].y), L = sc * 0.26;
     ctx.fillStyle = 'rgba(' + rgb + ',' + (0.80 * aimA).toFixed(3) + ')';
-    for (const i of [Math.floor(n * 0.5), n - 1]) {
-      if (i < 2) continue;
-      const a = Math.atan2(pts[i].y - pts[i - 2].y, pts[i].x - pts[i - 2].x), hx = W(pts[i].x), hy = H(pts[i].y), L = sc * 0.26;
-      ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * L * 0.6, hy + Math.sin(a) * L * 0.6);
-      ctx.lineTo(hx + Math.cos(a + 2.5) * L, hy + Math.sin(a + 2.5) * L); ctx.lineTo(hx + Math.cos(a - 2.5) * L, hy + Math.sin(a - 2.5) * L); ctx.closePath(); ctx.fill();
-    }
+    ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * L * 0.6, hy + Math.sin(a) * L * 0.6);
+    ctx.lineTo(hx + Math.cos(a + 2.5) * L, hy + Math.sin(a + 2.5) * L); ctx.lineTo(hx + Math.cos(a - 2.5) * L, hy + Math.sin(a - 2.5) * L); ctx.closePath(); ctx.fill();
     ctx.fillStyle = 'rgba(' + rgb + ',' + (0.12 * aimA).toFixed(3) + ')'; ctx.strokeStyle = 'rgba(' + rgb + ',' + (0.70 * aimA).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * 0.025);
     ctx.beginPath(); ctx.arc(W(pts[0].x), H(pts[0].y), spec.radius * sc, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
   } else if (p.status === 'alive' && aimA > 0) {
     const spec = modeSpec(cfg, state.mode), rgb = MODE_RGB[state.mode];
     const ax = p.aimX, ay = p.aimY, nx = -ay * spec.radius, ny = ax * spec.radius, ex = ppx + ax * spec.range, ey = ppy + ay * spec.range;
@@ -181,7 +181,8 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.setLineDash([]);
   }
 
-  // 회전 발판이 지나온 길(잔상). 적보다 먼저 그려 적을 가리지 않는다. 머리 쪽이 진하고 꼬리로 갈수록 옅고 가늘다.
+  // 회전 발판이 방금 지나온 길: 짧고 굵은 호. 적보다 먼저 그려 적을 가리지 않는다. 머리 쪽이 진하고 꼬리로 갈수록 옅고 가늘다. 맵 안쪽만 그린다.
+  ctx.save(); ctx.beginPath(); ctx.rect(W(0), H(0), cfg.mapW * sc, cfg.mapH * sc); ctx.clip();
   for (const [id, tr] of fx.trails) {
     const q = tr.live ? state.projectiles.find((z) => z.tileId === id) : null, pts = tr.pts.slice();
     if (q) pts.push({ x: lerp(q.px, q.x, alpha), y: lerp(q.py, q.y, alpha), age: 0 });
@@ -189,19 +190,20 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     for (let i = 1; i < pts.length; i++) {
       const k = Math.max(0, 1 - pts[i].age / tr.life);
       if (k <= 0) continue;
-      ctx.strokeStyle = 'rgba(' + MODE_RGB.spin + ',' + (0.55 * k * k).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * (0.08 + 0.34 * k));
+      ctx.strokeStyle = 'rgba(' + MODE_RGB.spin + ',' + (0.60 * k).toFixed(3) + ')'; ctx.lineWidth = Math.max(1, sc * (0.10 + 0.75 * k));
       ctx.beginPath(); ctx.moveTo(W(pts[i - 1].x), H(pts[i - 1].y)); ctx.lineTo(W(pts[i].x), H(pts[i].y)); ctx.stroke();
     }
     ctx.lineCap = 'butt';
   }
+  ctx.restore();
 
-  // 적: 종류마다 모양이 다르다. 맞으면 맞은 방향으로 밀려 보였다 돌아오고 잠깐 부풀었다 줄어든다(표시만. 판정 위치와 크기는 그대로다).
+  // 적: 종류마다 모양이 다르다. 맞으면 제 색과 윤곽을 유지한 채 맞은 쪽이 밝게 빛나고, 밀려 보였다 돌아오며 맞은 방향으로 찌그러졌다 펴진다(표시만. 판정 위치와 크기는 그대로다).
   for (const e of state.enemies) {
-    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha), puff = 1;
+    let ex = lerp(e.px, e.x, alpha), ey = lerp(e.py, e.y, alpha), sq = 0;
     const rc = fx.recoil.get(e.id);
-    if (rc) { const k = Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * rc.amp * k; ey += rc.dy * rc.amp * k; puff = 1 + 0.16 * k; }
-    const r = e.r * puff, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
-    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = state.time - e.hitAt < 0.11;
+    if (rc) { const k = Math.pow(1 - rc.age / rc.life, 2); ex += rc.dx * rc.amp * k; ey += rc.dy * rc.amp * k; sq = k * rc.amp; }
+    const r = e.r, col = ENEMY_COLOR[e.type], bob = e.type === 'heavy' ? 0 : Math.sin(now * 5 + e.id * 1.7) * 0.04;
+    const cx = W(ex), cy = H(ey - 0.10 + bob), flash = !!rc && rc.age < 0.12;
     if (e.type === 'fast') {       // 긴 꼬리 빛(이동 반대 방향)
       const vx = e.x - e.px, vy = e.y - e.py, vl = Math.hypot(vx, vy);
       if (vl > 1e-6) {
@@ -213,17 +215,39 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     }
     ctx.fillStyle = 'rgba(255,130,80,' + (0.30 + 0.10 * Math.sin(now * 7 + e.id)).toFixed(3) + ')';
     ctx.beginPath(); ctx.ellipse(W(ex), H(ey + r * 0.55), r * 1.05 * sc, r * 0.45 * sc, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    if (sq > 0) { ctx.translate(cx, cy); ctx.rotate(rc.side); ctx.scale(1 - sq, 1 + sq * 0.7); ctx.rotate(-rc.side); ctx.translate(-cx, -cy); }
     enemyPath(ctx, e.type, cx, cy, r * sc);
-    ctx.fillStyle = flash ? '#ffffff' : col[0]; ctx.fill();
-    ctx.strokeStyle = e.type === 'heavy' ? (flash ? '#ffffff' : '#e9d3c2') : 'rgba(0,0,0,0.55)'; ctx.lineWidth = Math.max(1, sc * (e.type === 'heavy' ? 0.09 : 0.03)); ctx.stroke();
+    ctx.fillStyle = col[0]; ctx.fill();
+    ctx.strokeStyle = flash ? '#ffffff' : (e.type === 'heavy' ? '#e9d3c2' : 'rgba(0,0,0,0.55)'); ctx.lineWidth = Math.max(1, sc * (e.type === 'heavy' ? 0.09 : (flash ? 0.06 : 0.03))); ctx.stroke();
     enemyPath(ctx, e.type, cx, cy, r * sc * 0.44);
-    ctx.fillStyle = flash ? '#ffffff' : col[1]; ctx.fill();
+    ctx.fillStyle = col[1]; ctx.fill();
+    if (flash) {                   // 맞은 쪽 가장자리의 밝은 초승달
+      ctx.strokeStyle = '#fff6cf'; ctx.lineWidth = sc * 0.13; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(cx, cy, r * sc * 0.78, rc.side - 0.95, rc.side + 0.95); ctx.stroke(); ctx.lineCap = 'butt';
+    }
+    ctx.restore();
     if (e.hp < e.maxHp) {          // 맞은 뒤에도 살아 있는 적: 작은 HP 표시
       const bw = Math.max(r * 2, 0.6) * sc, bh = Math.max(3, sc * 0.07), bx = cx - bw / 2, by = cy - r * sc * 1.35 - bh - sc * 0.06;
       ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
       ctx.fillStyle = '#ffe9a8'; ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), bh);
     }
   }
+
+  // 처치 조각: 적의 색과 모양을 한 큰 조각. 정지 표현 동안(age < 0)은 제자리에서 흰 금이 간 모습이고, 그 뒤 흩어지며 옅어진다. 플레이어보다 먼저 그린다.
+  for (const ch of fx.chunks) {
+    const t = Math.max(0, ch.age) / ch.life;
+    ctx.save(); ctx.translate(W(ch.x), H(ch.y - 0.10)); ctx.rotate(ch.rot); ctx.globalAlpha = Math.min(1, (1 - t) * 2.2);
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    for (let k = 0; k <= 3; k++) {
+      const a = ch.a + ch.da * k / 3, rr = (ch.type === 'fast' ? 1 / (Math.abs(Math.cos(a)) + Math.abs(Math.sin(a)) / 1.25) : (ch.type === 'heavy' ? 1.06 : 0.95)) * ch.r * sc;
+      ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath(); ctx.fillStyle = ENEMY_COLOR[ch.type][0]; ctx.fill();
+    ctx.strokeStyle = ch.age < 0 ? '#ffffff' : 'rgba(0,0,0,0.6)'; ctx.lineWidth = Math.max(1.5, sc * (ch.age < 0 ? 0.06 : 0.03)); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 
   // 날아가는 발판: 방식마다 모양과 꼬리가 다르다(일반 네모, 회전 도는 바람개비, 관통 길고 가는 창). 크기는 판정 반경을 따른다.
   for (const q of state.projectiles) {
@@ -236,7 +260,9 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
       ctx.beginPath(); ctx.moveTo(W(qx - q.dx * tl), H(qy - q.dy * tl)); ctx.lineTo(W(qx), H(qy)); ctx.stroke();
       ctx.lineCap = 'butt';
     }
-    ctx.save(); ctx.translate(W(qx), H(qy));
+    ctx.save();
+    if (q.orbit) { ctx.beginPath(); ctx.rect(W(0), H(0), cfg.mapW * sc, cfg.mapH * sc); ctx.clip(); }   // 회전 발판은 맵 안쪽만 보인다
+    ctx.translate(W(qx), H(qy));
     if (q.mode === 'pierce') ctx.rotate(Math.atan2(q.dy, q.dx)); else ctx.rotate((state.time - q.bornAt) * (q.mode === 'spin' ? 30 : 12));
     if (q.mode === 'spin') { ctx.strokeStyle = 'rgba(' + rgb + ',0.45)'; ctx.lineWidth = Math.max(1, sc * 0.03); ctx.beginPath(); ctx.arc(0, 0, q.radius * sc, 0, Math.PI * 1.5); ctx.stroke(); }
     modeShape(ctx, q.mode, sc * (q.mode === 'spin' ? q.radius * 0.95 : (q.mode === 'pierce' ? q.radius * 2.6 : 0.5)), rgb, Math.max(1, sc * 0.03));
@@ -292,27 +318,21 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     }
   }
 
-  // 정지 표현(시각 전용, 시뮬레이션 시계는 멈추지 않는다): 죽은 적의 흰 잔상과 명중 지점의 번쩍임만 잠깐 멈춰 보인다.
+  // 정지 표현(시각 전용, 시뮬레이션 시계는 멈추지 않는다): 닿은 자리에 박힌 발판(흰색)만 잠깐 멈춰 보인다. 죽은 적의 멈춘 모습은 위의 처치 조각이 맡는다.
   // 살아 있는 적, 플레이어, 구멍, 날아가는 발판은 언제나 실제 위치에 그린다.
   for (const gh of fx.ghosts) {
-    ctx.fillStyle = '#ffffff';
-    if (gh.enemy) { enemyPath(ctx, gh.enemy, W(gh.x), H(gh.y - 0.10), gh.r * 1.15 * sc); ctx.fill(); }
-    else {                         // 닿은 자리에 박힌 발판(흰색)
-      ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(gh.rot);
-      modeShape(ctx, gh.mode, sc * (gh.mode === 'spin' ? 0.57 : (gh.mode === 'pierce' ? 0.52 : 0.5)), '255,255,255', Math.max(1, sc * 0.03));
-      ctx.restore();
-    }
-  }
-  // 충돌 번쩍임: 발판이 적에 닿은 바로 그 자리에서, 닿은 프레임부터. 흰 속 + 색 테두리의 마름모꼴 섬광이 나아가던 방향으로 길게 퍼진다.
-  for (const sp of fx.sparks) {
-    const t = sp.age / sp.life, k = 1 - t, L = sp.size * (0.55 + 0.75 * t) * sc, w = sp.size * 0.42 * k * sc, a = Math.atan2(sp.dy, sp.dx);
-    ctx.save(); ctx.translate(W(sp.x), H(sp.y)); ctx.rotate(a); ctx.globalAlpha = Math.min(1, k * 1.6);
-    for (const [len, wid, col] of [[L * 1.25, w * 1.35, 'rgb(' + sp.rgb + ')'], [L, w * 0.8, '#ffffff']]) {
-      ctx.fillStyle = col;
-      ctx.beginPath(); ctx.moveTo(len * 1.25, 0); ctx.lineTo(0, -wid); ctx.lineTo(-len * 0.55, 0); ctx.lineTo(0, wid); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(0, -len * 0.8); ctx.lineTo(wid * 0.7, 0); ctx.lineTo(0, len * 0.8); ctx.lineTo(-wid * 0.7, 0); ctx.closePath(); ctx.fill();
-    }
+    ctx.save(); ctx.translate(W(gh.x), H(gh.y)); ctx.rotate(gh.rot);
+    modeShape(ctx, gh.mode, sc * (gh.mode === 'spin' ? 0.57 : (gh.mode === 'pierce' ? 0.52 : 0.5)), '255,255,255', Math.max(1, sc * 0.03));
     ctx.restore();
+  }
+  // 충격 모양: 닿은 자리에서 발판이 나아가던 쪽으로 퍼지는 굵고 짧은 부채꼴(색 바탕 + 흰 속). 닿은 프레임부터 보이고 퍼지며 사라진다.
+  for (const sp of fx.sparks) {
+    const t = sp.age / sp.life, k = 1 - t, a = Math.atan2(sp.dy, sp.dx), x0 = W(sp.x), y0 = H(sp.y), L = sp.size * (0.55 + 0.85 * t) * sc;
+    ctx.globalAlpha = Math.min(1, k * 1.8);
+    for (const [len, half, col] of [[L, 0.62, 'rgb(' + sp.rgb + ')'], [L * 0.72, 0.36, '#ffffff']]) {
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(x0 - Math.cos(a) * L * 0.18, y0 - Math.sin(a) * L * 0.18); ctx.arc(x0, y0, len, a - half, a + half); ctx.closePath(); ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
   // 충격 고리
@@ -337,13 +357,14 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     } else ctx.fillRect(W(q.x) - s / 2, H(q.y) - s / 2, s, s);
   }
   ctx.globalAlpha = 1;
-  // 한 발로 여러 마리를 잡았을 때의 "×2", "×3"
+  // 글자: 피해 숫자(명중 흰색, 처치 주황색. 적 머리 위로 떠오른다)와 한 발로 여러 마리를 잡았을 때의 "×2", "×3"(금색, 더 크고 더 위)
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const tx of fx.texts) {
-    const t = tx.age / tx.life;
+    const t = tx.age / tx.life, yy = H(tx.y - (tx.dmg ? 0.60 + 0.35 * t : 1.50 + 0.5 * t));   // 피해 숫자는 HP 표시 막대 위, ×N은 그 위
     ctx.globalAlpha = Math.max(0, 1 - t * t);
-    setFont(ctx, sc * 0.50 * (1 + 0.7 * Math.max(0, 1 - tx.age / 0.12)), true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = Math.max(2, sc * 0.06); ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.strokeText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
-    ctx.fillStyle = '#ffe36b'; ctx.fillText(tx.text, W(tx.x), H(tx.y - 0.7 - 0.5 * t));
+    setFont(ctx, sc * (tx.dmg ? (tx.kill ? 0.40 : 0.34) : 0.50) * (1 + (tx.dmg ? 0.45 : 0.7) * Math.max(0, 1 - tx.age / (tx.dmg ? 0.08 : 0.12))), true);
+    ctx.lineWidth = Math.max(2, sc * 0.06); ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(tx.text, W(tx.x), yy);
+    ctx.fillStyle = tx.dmg ? (tx.kill ? '#ffb347' : '#ffffff') : '#ffe36b'; ctx.fillText(tx.text, W(tx.x), yy);
   }
   ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }

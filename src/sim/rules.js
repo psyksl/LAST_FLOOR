@@ -106,9 +106,9 @@ export function modeSpec(cfg, mode) {
   if (mode === 'spin') {
     const dmg = [];
     for (let i = 0; i < cfg.spinMaxHits; i++) dmg.push(cfg.spinDamage);
-    // 회전은 직선으로 날지 않는다. orbit = 나선 궤적(틱 수, 도는 각, 궤적 반경의 처음과 끝)
+    // 회전은 직선으로 날지 않는다. orbit = 원 궤적(틱 수, 도는 각, 궤적 반경)
     return { dmg, radius: cfg.spinRadius, interval: cfg.spinInterval,
-      orbit: { ticks: Math.max(1, Math.round(cfg.spinOrbitTime * cfg.tickHz)), sweep: cfg.spinOrbitDeg * Math.PI / 180, r0: cfg.spinOrbitR0, r1: cfg.spinOrbitR1 } };
+      orbit: { ticks: Math.max(1, Math.round(cfg.spinOrbitTime * cfg.tickHz)), sweep: cfg.spinOrbitDeg * Math.PI / 180, r: cfg.spinOrbitR } };
   }
   if (mode === 'pierce') {
     return { dmg: [cfg.pierceDmg1, cfg.pierceDmg2, cfg.pierceDmg3, cfg.pierceDmg4],
@@ -117,21 +117,21 @@ export function modeSpec(cfg, mode) {
   return { dmg: [cfg.projDamage], radius: cfg.projRadius, speed: cfg.projSpeed, range: cfg.projRange, interval: cfg.fireInterval };
 }
 
-// 나선 회전: 발사 뒤 k틱째에 발판 중심이 회전 중심(플레이어)에서 떨어진 위치. k는 소수여도 된다.
-// 각은 화면에서 시계 방향으로 늘어난다(y가 아래로 커지는 좌표). 반경은 r0에서 r1까지 일정하게 넓어진다.
+// 회전: 발사 뒤 k틱째에 발판 중심이 회전 중심(플레이어)에서 떨어진 위치. k는 소수여도 된다.
+// 각은 화면에서 시계 방향으로 늘어난다(y가 아래로 커지는 좌표). 반경은 고정이다.
 export function spinOffset(orbit, a0, k) {
-  const f = k / orbit.ticks, a = a0 + orbit.sweep * f, r = orbit.r0 + (orbit.r1 - orbit.r0) * f;
-  return { x: Math.cos(a) * r, y: Math.sin(a) * r };
+  const a = a0 + orbit.sweep * k / orbit.ticks;
+  return { x: Math.cos(a) * orbit.r, y: Math.sin(a) * orbit.r };
 }
-export const ORBIT_SUB = 4;   // 나선 한 틱을 나누는 구간 수(곡선과 직선 구간의 차이가 0.001칸 아래가 된다)
+export const ORBIT_SUB = 4;   // 한 틱을 나누는 구간 수(반경 1.2칸·21틱에서 원호와 직선 구간의 차이가 0.001칸 아래다)
+export function inMap(cfg, x, y) { return x >= 0 && y >= 0 && x <= cfg.mapW && y <= cfg.mapH; }
 // 조준 표시용: (px, py)에 서서 (ax, ay) 방향으로 회전을 쏘면 발판 중심이 지나갈 점들(처음 위치 포함, 틱마다 ORBIT_SUB개).
-// 맵 밖으로 나가는 점에서 끊는다(실제 발판도 거기서 끝난다). 플레이어가 서 있을 때의 실제 궤적과 같다.
+// out = 맵 밖의 점(그리지 않고 맞히지도 않는 구간). 플레이어가 서 있을 때의 실제 궤적과 같다.
 export function spinPreviewPath(cfg, px, py, ax, ay) {
   const orbit = modeSpec(cfg, 'spin').orbit, a0 = Math.atan2(ay, ax), pts = [];
   for (let i = 0; i <= orbit.ticks * ORBIT_SUB; i++) {
     const o = spinOffset(orbit, a0, i / ORBIT_SUB), x = px + o.x, y = py + o.y;
-    pts.push({ x, y });
-    if (i > 0 && (x < 0 || y < 0 || x > cfg.mapW || y > cfg.mapH)) break;
+    pts.push({ x, y, out: !inMap(cfg, x, y) });
   }
   return pts;
 }

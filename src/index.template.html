@@ -63,10 +63,9 @@
     <div class="row"><label>시작 위치</label>
       <div class="seg" data-key="start"><button data-val="fixed">중앙 고정</button><button data-val="pick">직접 선택</button></div>
       <div class="help" data-help="start"></div></div>
-    <div class="row" id="holeSlowRow"><label>선택 실험</label>
-      <div class="checks">
-        <label><input type="checkbox" data-key="holeSlow"> 구멍 위 적 감속 (×0.70, 90초 런)</label>
-      </div></div>
+    <div class="row" id="holeSlowRow"><label>구멍 감속</label>
+      <div class="seg" data-key="holeSlow"><button data-val="">끔</button><button data-val="1">켬 (×0.70)</button></div>
+      <div class="help" data-help="holeSlow"></div></div>
 
     <div class="actions">
       <button id="btnStart" class="primary">시작 (Enter)</button>
@@ -74,9 +73,9 @@
     </div>
 
     <div class="guide">
-      <b>권장 순서 (5~10분) · p2-a1과 비교</b><br>
-      ① <b>일반 + 회전</b>으로 90초 런 한두 번, ② <b>일반 + 관통</b>으로 90초 런 한 번.<br>
-      봐 주실 것: 회전이 기대한 움직임(내 주위를 도는 공격)인지 · 둘러싸였을 때 회전을 고르고 싶은지 · 맞히고 잡는 느낌의 차이가 느껴지는지 · 붉은 채취 후보가 알아보기 쉽고 빨간 X가 없는 화면이 더 깔끔한지 · 다시 해 보고 싶은 마음이 그대로인지.<br>
+      <b>권장 순서 (5분 안팎)</b><br>
+      ① <b>연습</b>에서 20~30초: 2번(회전)을 고르고 발판을 들어 원 모양 안내와 휘두르는 모습을 확인. ② <b>일반 + 회전</b>, <b>구멍 위 적 감속 켬</b>으로 90초 런 한두 번.<br>
+      봐 주실 것: 가까이 온 적을 원하는 대로 맞히기 쉬운지 · 회전을 쓰고 싶은 상황이 생기는지 · 소리 없이 화면만으로도 맞은 것과 잡은 것이 구분되는지(피해 숫자는 정지 화면에서 끌 수 있습니다).<br>
       입력(좌클릭 자동 채취), 카메라(추적), 추락(피해 후 복귀)은 P1에서 정한 대로 고정입니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
     </div>
   </div>
@@ -92,7 +91,7 @@
       <button id="btnPauseEnd">여기서 끝내고 요약 보기</button>
       <button id="btnPauseMenu">설정 화면으로</button>
     </div>
-    <p class="checks" style="justify-content:center;margin-top:16px"><label><input type="checkbox" id="chkShake" checked> 화면 흔들림</label></p>
+    <p class="checks" style="justify-content:center;margin-top:16px"><label><input type="checkbox" id="chkShake" checked> 화면 흔들림</label> <label><input type="checkbox" id="chkDmg" checked> 피해 숫자</label></p>
   </div>
 </div>
 

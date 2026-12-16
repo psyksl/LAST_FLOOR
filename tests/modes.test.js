@@ -1,5 +1,5 @@
 // T-A03 공격 방식(일반·회전·관통): 전환, 휠, 발사 후 대기, 소급 없음, 종료 조건, 피해 순서, 전이 계약. docs/P2_PLAN.md 4.2, 8.1
-// p2-a2(V5-18): 회전이 직선에서 나선으로 바뀌었다. 직선 회전만 다루던 시험은 tests/spin.test.js(T-A03b)로 바꿨고, 여기서는 직선 공격(일반·관통)을 본다.
+// p2-a2(V5-18)에서 회전이 직선에서 나선으로, p2-a3(V5-19)에서 고정 반경의 원으로 바뀌었다. 회전의 궤적 시험은 tests/spin.test.js(T-A03c)에 있고, 여기서는 직선 공격(일반·관통)을 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mk, run, place, addEnemy, give, shoot, still, types } from './helpers/util.js';
@@ -9,10 +9,10 @@ import { floorCount } from '../src/sim/metrics.js';
 
 const spent = (s) => s.tiles.filter((t) => t.state === 'SPENT').length;
 
-test('승인 수치표(P2_PLAN 4.2, 변경 V5-18)가 설정과 같다: 일반 110·1마리, 회전 65×4(나선 0.7→2.7칸, 45틱, 360도), 관통 75/70/65/60', () => {
+test('승인 수치표(P2_PLAN 4.2, 변경 V5-19)가 설정과 같다: 일반 110·1마리, 회전 65×4(반경 1.2칸 고정, 21틱, 360도), 관통 75/70/65/60', () => {
   const cfg = makeConfig();
   assert.deepEqual(modeSpec(cfg, 'normal'), { dmg: [110], radius: 0.25, speed: 18, range: 9, interval: 0.30 });
-  assert.deepEqual(modeSpec(cfg, 'spin'), { dmg: [65, 65, 65, 65], radius: 0.60, interval: 0.45, orbit: { ticks: 45, sweep: 2 * Math.PI, r0: 0.7, r1: 2.7 } });
+  assert.deepEqual(modeSpec(cfg, 'spin'), { dmg: [65, 65, 65, 65], radius: 0.60, interval: 0.45, orbit: { ticks: 21, sweep: 2 * Math.PI, r: 1.2 } });
   assert.deepEqual(modeSpec(cfg, 'pierce'), { dmg: [75, 70, 65, 60], radius: 0.20, speed: 22, range: 10, interval: 0.45 });
   assert.deepEqual(SLOT_MODES, [null, 'normal', 'spin', null, 'pierce', null], '슬롯 1 일반, 2 회전, 4 관통. 3·5는 없는 칸');
 });
