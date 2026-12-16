@@ -1,4 +1,5 @@
 // T-A03 공격 방식(일반·회전·관통): 전환, 휠, 발사 후 대기, 소급 없음, 종료 조건, 피해 순서, 전이 계약. docs/P2_PLAN.md 4.2, 8.1
+// p2-a2(V5-18): 회전이 직선에서 나선으로 바뀌었다. 직선 회전만 다루던 시험은 tests/spin.test.js(T-A03b)로 바꿨고, 여기서는 직선 공격(일반·관통)을 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mk, run, place, addEnemy, give, shoot, still, types } from './helpers/util.js';
@@ -8,10 +9,10 @@ import { floorCount } from '../src/sim/metrics.js';
 
 const spent = (s) => s.tiles.filter((t) => t.state === 'SPENT').length;
 
-test('승인 수치표(P2_PLAN 4.2)가 설정과 같다: 일반 110·1마리, 회전 65×4, 관통 75/70/65/60', () => {
+test('승인 수치표(P2_PLAN 4.2, 변경 V5-18)가 설정과 같다: 일반 110·1마리, 회전 65×4(나선 0.7→2.7칸, 45틱, 360도), 관통 75/70/65/60', () => {
   const cfg = makeConfig();
   assert.deepEqual(modeSpec(cfg, 'normal'), { dmg: [110], radius: 0.25, speed: 18, range: 9, interval: 0.30 });
-  assert.deepEqual(modeSpec(cfg, 'spin'), { dmg: [65, 65, 65, 65], radius: 0.60, speed: 14, range: 7, interval: 0.45 });
+  assert.deepEqual(modeSpec(cfg, 'spin'), { dmg: [65, 65, 65, 65], radius: 0.60, interval: 0.45, orbit: { ticks: 45, sweep: 2 * Math.PI, r0: 0.7, r1: 2.7 } });
   assert.deepEqual(modeSpec(cfg, 'pierce'), { dmg: [75, 70, 65, 60], radius: 0.20, speed: 22, range: 10, interval: 0.45 });
   assert.deepEqual(SLOT_MODES, [null, 'normal', 'spin', null, 'pierce', null], '슬롯 1 일반, 2 회전, 4 관통. 3·5는 없는 칸');
 });
@@ -90,27 +91,6 @@ test('발사 후 대기는 타이머 하나: 방금 쏜 방식의 대기가 적�
   }
 });
 
-test('회전: 한 장으로 최대 4마리, 모두 65, 다섯 번째 적은 맞지 않는다. 발판은 끝날 때 한 번만 소모된다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 3.5, 5.5);
-  const es = [5.5, 6.5, 7.5, 8.5, 9.5].map((x) => addEnemy(s, x, 5.5, 'heavy')); still(s);
-  const before = floorCount(s);
-  const ev = shoot(s, 12, 5.5, 2);
-  assert.deepEqual(es.map((e) => e.hp), [185, 185, 185, 185, 250]);
-  assert.equal(ev.filter((e) => e.type === 'hit').length, 4);
-  assert.equal(s.stats.shots, 1); assert.equal(s.stats.hits, 4); assert.equal(s.stats.misses, 0);
-  assert.equal(spent(s), 1); assert.equal(floorCount(s), before - 1);
-  assert.deepEqual(s.stats.byMode.spin, { shots: 1, shotsHit: 1, hits: 4, kills: 0 });
-});
-
-test('같은 적은 한 발에 한 번만 맞는다(여러 틱 동안 겹쳐 지나가도)', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 3.5, 5.5);
-  const e = addEnemy(s, 6.5, 5.5, 'heavy'); still(s);
-  const ev = shoot(s, 12, 5.5, 2);
-  assert.equal(e.hp, 185); assert.equal(s.stats.hits, 1);
-  assert.equal(ev.filter((x) => x.type === 'projEnd').length, 1, '맞히고 사거리 끝에서 끝난 것은 빗나감이 아니다');
-  assert.equal(s.stats.misses, 0);
-});
-
 test('관통: 맞은 순서대로 75 → 70 → 65 → 60, 다섯 번째는 맞지 않는다', () => {
   const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
   const es = [9.5, 6.5, 8.5, 5.5, 7.5].map((x) => addEnemy(s, x, 5.5, 'heavy')); still(s);   // 목록 순서와 거리 순서를 다르게
@@ -135,10 +115,10 @@ test('한 틱에 같은 거리로 닿은 적은 ID가 작은 쪽이 먼저다', 
   assert.equal(a.hp, 175); assert.equal(b.hp, 180);
 });
 
-test('전이 계약: 회전·관통이 한 틱에 여러 적을 맞혀도 발판은 비행 상태로 남고, 끝날 때 한 번만 소모된다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 3.5, 5.5);
+test('전이 계약: 관통이 한 틱에 여러 적을 맞혀도 발판은 비행 상태로 남고, 끝날 때 한 번만 소모된다', () => {
+  const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
   addEnemy(s, 6.0, 5.5, 'heavy'); addEnemy(s, 6.05, 5.6, 'heavy'); addEnemy(s, 6.1, 5.4, 'heavy'); still(s);
-  give(s); run(s, 1, { cx: 12, cy: 5.5, lmb: true, slot: 2 });
+  give(s); run(s, 1, { cx: 12, cy: 5.5, lmb: true, slot: 4 });
   const id = s.projectiles[0].tileId;
   assert.equal(s.projectiles[0].dist, 0, '발사한 틱에는 움직이지 않는다');
   let multi = 0;
@@ -151,8 +131,8 @@ test('전이 계약: 회전·관통이 한 틱에 여러 적을 맞혀도 발판
   assert.equal(s.tiles[id].state, 'SPENT'); assert.equal(s.stats.hits, 3);
 });
 
-test('사거리: 일반 9칸, 회전 7칸, 관통 10칸에서 끝나고 맞힌 적이 없으면 빗나감 1회', () => {
-  for (const [slot, range, skill] of [[1, 9, 'spin'], [2, 7, 'spin'], [4, 10, 'pierce']]) {
+test('사거리: 일반 9칸, 관통 10칸에서 끝나고 맞힌 적이 없으면 빗나감 1회', () => {
+  for (const [slot, range, skill] of [[1, 9, 'spin'], [4, 10, 'pierce']]) {
     const s = mk({ startSkill: skill }); place(s, 2.5, 10.5);
     const ev = shoot(s, 18, 10.5, slot);
     const m = ev.find((e) => e.type === 'miss');
@@ -162,9 +142,9 @@ test('사거리: 일반 9칸, 회전 7칸, 관통 10칸에서 끝나고 맞힌 �
 });
 
 test('한 발로 여러 마리를 잡으면 처치는 적마다 한 번, 다중 처치로 기록된다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 3.5, 5.5);
+  const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
   [5.5, 6.5, 7.5].forEach((x) => addEnemy(s, x, 5.5, 'fast')); still(s);
-  const ev = shoot(s, 12, 5.5, 2);
+  const ev = shoot(s, 12, 5.5, 4);
   const kills = ev.filter((e) => e.type === 'kill');
   assert.deepEqual(kills.map((k) => k.chain), [1, 2, 3]);
   assert.equal(s.stats.kills, 3); assert.equal(s.stats.multiKillShots, 1); assert.equal(s.stats.bestMultiKill, 3);

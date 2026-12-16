@@ -1,5 +1,5 @@
 // LAST FLOOR — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1과 docs/P2_PLAN.md의 N-번호.
-export const BUILD_ID = 'p2-a1';
+export const BUILD_ID = 'p2-a2';
 
 export const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -31,8 +31,10 @@ export const DEFAULT_CONFIG = Object.freeze({
   projDamage: 110,         // N-42 (첫 적에서 끝남)
   fireInterval: 0.30,      // N-43 초 (발사 후 대기)
   projRadius: 0.25,        // N-44 칸
-  // 회전 N-81: 모든 대상 같은 피해, 최대 spinMaxHits마리
-  spinDamage: 65, spinMaxHits: 4, spinRadius: 0.60, spinSpeed: 14, spinRange: 7, spinInterval: 0.45,
+  // 회전 N-81 [변경 V5-18, p2-a2]: 발사한 방향에서 시작해 플레이어 주위를 시계 방향으로 돌며 바깥으로 넓어지는 나선.
+  // 모든 대상 같은 피해, 최대 spinMaxHits마리. 궤적 반경(발판 중심) spinOrbitR0 → spinOrbitR1칸, spinOrbitTime초에 spinOrbitDeg도
+  spinDamage: 65, spinMaxHits: 4, spinRadius: 0.60, spinInterval: 0.45,
+  spinOrbitR0: 0.7, spinOrbitR1: 2.7, spinOrbitTime: 0.75, spinOrbitDeg: 360,
   // 관통 N-82: 맞은 순서대로 피해가 줄어든다. 최대 4마리
   pierceDmg1: 75, pierceDmg2: 70, pierceDmg3: 65, pierceDmg4: 60,
   pierceRadius: 0.20, pierceSpeed: 22, pierceRange: 10, pierceInterval: 0.45,
@@ -59,9 +61,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   camViewW: 16, camViewH: 9, // N-70 칸
   arenaMargin: 1,            // 외곽 벽 두께(표시용) 칸
   minimapPitch: 6,           // N-73 px (1080p 기준)
-  hitStopMs: 50,             // N-74 처치 정지 표현(시각 전용, 범위 0~80)
-  hitStopHitMs: 30,          // 명중 정지 표현 [T]
-  hitStopMultiMs: 70,        // 다중 처치 정지 표현 [T]
+  hitStopMs: 75,             // N-74 처치 정지 표현(시각 전용, 범위 0~80) [변경 V5-18: 50 → 75]
+  hitStopHitMs: 55,          // 명중 정지 표현 [T] [변경 V5-18: 30 → 55]
+  hitStopMultiMs: 80,        // 다중 처치 정지 표현 [T] [변경 V5-18: 70 → 80]
   shakePx: 3,                // N-75 (1080p 기준)
 });
 

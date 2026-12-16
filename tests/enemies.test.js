@@ -22,7 +22,8 @@ test('몇 발에 죽는가(카드 없음): 일반 1/1/3, 회전 1/2/4, 관통 1/
   for (const mode of ['normal', 'spin', 'pierce']) {
     ['fast', 'normal', 'heavy'].forEach((type, k) => {
       const s = mk({ startSkill: mode === 'pierce' ? 'pierce' : 'spin' }); place(s, 3.5, 5.5);
-      const e = addEnemy(s, 7.5, 5.5, type); still(s);
+      // 회전(나선, p2-a2)은 플레이어 둘레를 돌므로 적을 1칸 앞에 둔다. 일반·관통은 4칸 앞
+      const e = addEnemy(s, mode === 'spin' ? 4.5 : 7.5, 5.5, type); still(s);
       let shots = 0;
       while (!e.dead && shots < 10) { shoot(s, 7.5, 5.5, SLOT[mode]); shots++; }
       assert.equal(shots, want[mode][k], mode + ' vs ' + type);
@@ -42,11 +43,12 @@ test('경계: 관통의 네 번째 피해 60은 고속 적(HP 60)을 한 발에 
 
 test('반경이 다른 적의 충돌: 발판 반경 + 적 반경 안이면 맞고 밖이면 지나간다', () => {
   // [방식, 적 종류, 좌우 한계] 일반 0.25, 회전 0.60, 관통 0.20 + 적 0.35 / 0.28 / 0.45
-  const cases = [['normal', 'fast', 0.53], ['normal', 'heavy', 0.70], ['spin', 'normal', 0.95], ['spin', 'fast', 0.88], ['pierce', 'normal', 0.55], ['pierce', 'heavy', 0.65]];
+  // 회전(나선, p2-a2)은 궤적의 끝점(시작 방향 2.7칸)에서 바깥쪽으로 떨어진 거리로 잰다. 일반·관통은 직선에서 좌우로 떨어진 거리
+  const cases = [['normal', 'fast', 0.53], ['normal', 'heavy', 0.70], ['spin', 'normal', 0.95], ['spin', 'fast', 0.88], ['spin', 'heavy', 1.05], ['pierce', 'normal', 0.55], ['pierce', 'heavy', 0.65]];
   for (const [mode, type, limit] of cases) {
     for (const [off, hit] of [[limit - 0.01, true], [limit + 0.01, false]]) {
       const s = mk({ startSkill: mode === 'pierce' ? 'pierce' : 'spin' }); place(s, 3.5, 5.5);
-      const e = addEnemy(s, 7.5, 5.5 + off, type); still(s);
+      const e = mode === 'spin' ? addEnemy(s, 3.5 + 2.7 + off, 5.5, type) : addEnemy(s, 7.5, 5.5 + off, type); still(s);
       shoot(s, 12, 5.5, SLOT[mode]);
       assert.equal(e.hp < e.maxHp, hit, mode + ' vs ' + type + ' 좌우 ' + off.toFixed(2));
     }

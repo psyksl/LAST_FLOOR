@@ -2,6 +2,7 @@
 import { isFloor } from '../../src/sim/grid.js';
 import { modeSpec, SLOT_MODES } from '../../src/sim/rules.js';
 
+const SPIN_NEAR = 2.6;   // 자동 입력이 회전(나선)을 쓰는 거리(칸). 궤적 끝 반경 2.7칸 바로 안쪽
 const DIRS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 function nearestEnemy(state) {
@@ -136,24 +137,27 @@ export function makeKiteBot(style) {
       const sp = modeSpec(cfg, skill), ux = (target.x - p.x) / td, uy = (target.y - p.y) / td;
       let n = 0;
       for (const e of state.enemies) {
-        if (skill === 'spin') { if (Math.hypot(e.x - target.x, e.y - target.y) < 1.6) n++; continue; }       // 회전: 표적 둘레 1.6칸 안에 뭉친 적
+        if (skill === 'spin') { if (e.entered && Math.hypot(e.x - p.x, e.y - p.y) < SPIN_NEAR) n++; continue; }   // 회전(나선): 내 둘레 가까이에 붙은 적
         const ox = e.x - p.x, oy = e.y - p.y, along = ox * ux + oy * uy;
         if (along > 0 && along < sp.range && Math.abs(ox * uy - oy * ux) < sp.radius + e.r + 0.4) n++;      // 관통: 조준선 가까이에 줄지은 적
       }
-      if (td <= sp.range - 0.5 && (n >= 2 || (skill === 'pierce' && target.type === 'fast'))) want = skill;
+      if (skill === 'spin') { if (n >= 2) want = skill; }
+      else if (td <= sp.range - 0.5 && (n >= 2 || target.type === 'fast')) want = skill;
     }
     const ready = h.state === 'held' && state.time >= state.fireReadyAt;
     if (want !== state.mode && (sty !== 'smart' || ready)) out.slot = SLOT_MODES.indexOf(want);
     const spec = modeSpec(cfg, state.mode);
-    const lead = td / spec.speed, dt = 1 / cfg.tickHz;
+    // 회전은 직선으로 날지 않는다: 표적이 내 둘레(SPIN_NEAR) 안에 들어왔을 때 표적 쪽에서 시작하게 쏜다
+    const reach = spec.orbit ? SPIN_NEAR : spec.range - 0.5, flight = spec.orbit ? 0.3 : td / spec.speed;
+    const lead = spec.orbit ? 0 : td / spec.speed, dt = 1 / cfg.tickHz;
     const ax = target.x + (target.x - target.px) / dt * lead, ay = target.y + (target.y - target.py) / dt * lead;
     const act = tickIdx % 3 === 0;
     out.cx = ax; out.cy = ay;
     if (h.state === 'held') {
-      if (act && td <= spec.range - 0.5 && state.time >= state.fireReadyAt && state.tiles[h.tileId].lastTick < state.tick + 1) {
+      if (act && td <= reach && state.time >= state.fireReadyAt && state.tiles[h.tileId].lastTick < state.tick + 1) {
         out.lmb = true;
         // 이 한 발로 죽을 적만 "이미 겨눈 적"으로 기억한다(여러 발이 필요한 적은 계속 쏜다)
-        if (target.hp <= spec.dmg[0]) claims.set(target.id, state.time + td / spec.speed + 0.12);
+        if (target.hp <= spec.dmg[0]) claims.set(target.id, state.time + flight + 0.12);
       }
     } else if (h.state === 'empty') {
       if (act && state.candidate) out.lmb = true;

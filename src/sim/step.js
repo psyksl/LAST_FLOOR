@@ -5,7 +5,7 @@ import { HOLE, inBounds, isFloor, cellOf } from './grid.js';
 import {
   harvestBlockReason, inForwardGuard, moveDir, smartCandidate,
   placeBlockReason, rescueAllowed, findRespawnCell,
-  SLOT_MODES, MODE_ORDER, modeSpec, enemySpec,
+  SLOT_MODES, MODE_ORDER, modeSpec, enemySpec, spinOffset, ORBIT_SUB,
 } from './rules.js';
 
 const EPS = 1e-9;
@@ -229,8 +229,16 @@ function fire(state) {
   tile.state = 'IN_FLIGHT'; tile.lastTick = state.tick;
   // 발사하는 순간의 방식·피해·반경·사거리·속도·최대 타격 수를 발판에 기록한다. 나중의 방식 전환은 영향이 없다.
   const mode = state.mode, spec = modeSpec(cfg, mode);
-  state.projectiles.push({ x: p.x, y: p.y, px: p.x, py: p.y, dx, dy, dist: 0, tileId: tile.id, bornAt: state.time,
-    mode, dmg: spec.dmg, radius: spec.radius, speed: spec.speed, range: spec.range, maxHits: spec.dmg.length, hitIds: [], kills: 0 });
+  const pr = { x: p.x, y: p.y, px: p.x, py: p.y, dx, dy, dist: 0, tileId: tile.id, bornAt: state.time,
+    mode, dmg: spec.dmg, radius: spec.radius, speed: spec.speed, range: spec.range, maxHits: spec.dmg.length, hitIds: [], kills: 0 };
+  if (spec.orbit) {
+    // 회전(나선): 시작 각과 궤적 값을 발사 순간에 기록한다. 중심(cx, cy)은 틱마다 플레이어 위치를 따라간다.
+    pr.orbit = spec.orbit; pr.a0 = Math.atan2(dy, dx); pr.k = 0; pr.cx = p.x; pr.cy = p.y;
+    const o = spinOffset(pr.orbit, pr.a0, 0);
+    pr.x = pr.px = p.x + o.x; pr.y = pr.py = p.y + o.y;
+    pr.dx = -dy; pr.dy = dx;        // 나아가는 방향(시계 방향 접선). 표시와 타격 방향에 쓴다
+  }
+  state.projectiles.push(pr);
   resetHand(h);
   state.fireReadyAt = state.time + spec.interval;   // 대기 타이머는 하나. 방금 쏜 방식의 대기 시간이 적용된다
   state.stats.shots++; state.stats.byMode[mode].shots++;
@@ -294,9 +302,74 @@ function handleActions(state, inp) {
 }
 
 // ---------- 투사체 ----------
-// 일반은 첫 적에서 끝난다. 회전·관통은 최대 타격 수만큼 맞히거나 사거리 끝·맵 밖에서 끝난다(발판은 끝날 때 한 번만 SPENT).
-// 한 틱에 여러 적과 닿으면 가까운 순서, 거리가 같으면 ID가 작은 쪽이 먼저다. 같은 적은 한 발에 한 번만 맞는다.
+// 일반은 첫 적에서 끝난다. 관통은 최대 타격 수만큼 맞히거나 사거리 끝·맵 밖에서 끝난다(발판은 끝날 때 한 번만 SPENT).
+// 회전은 플레이어 주위를 도는 나선을 따라가며 최대 타격 수·한 바퀴 끝·맵 밖·플레이어 추락 중 먼저 온 것에서 끝난다.
+// 한 틱에 여러 적과 닿으면 가까운(경로에서 먼저 닿는) 순서, 같으면 ID가 작은 쪽이 먼저다. 같은 적은 한 발에 한 번만 맞는다.
 // 이번 틱에 죽은 적은 틱이 끝날 때 치운다(같은 틱에 겹쳐 온 다른 발판은 그 적에 맞는다. p1-b2와 같다).
+
+// (pr.x, pr.y)에서 (ux, uy) 방향으로 len만큼 가는 구간에서 가장 먼저 닿는, 아직 맞지 않은 적. 없으면 null.
+function firstContact(state, pr, ux, uy, len) {
+  let bestT = Infinity, bestE = null;
+  for (const e of state.enemies) {
+    if (pr.hitIds.length > 0 && pr.hitIds.indexOf(e.id) >= 0) continue;
+    const hitR = pr.radius + e.r;
+    const ox = e.x - pr.x, oy = e.y - pr.y;
+    const proj = ox * ux + oy * uy;
+    const perp2 = ox * ox + oy * oy - proj * proj;
+    if (perp2 > hitR * hitR) continue;
+    const half = Math.sqrt(hitR * hitR - perp2);
+    let t = proj - half;
+    if (t < 0) { if (proj + half < 0) continue; t = 0; }
+    if (t <= len + EPS && t < bestT) { bestT = t; bestE = e; }
+  }
+  return bestE ? { e: bestE, t: bestT } : null;
+}
+// 발판이 지금 위치에서 적 e를 맞힌다. 피해·처치·기록·알림. 최대 타격 수에 닿았으면 true.
+function applyHit(state, pr, e, ux, uy) {
+  const ms = state.stats.byMode[pr.mode];
+  const dmg = pr.dmg[pr.hitIds.length];
+  pr.hitIds.push(e.id);
+  e.hp -= dmg; e.hitAt = state.time;
+  state.stats.hits++; ms.hits++;
+  if (pr.hitIds.length === 1) ms.shotsHit++;
+  // hx, hy = 닿은 순간의 발판 위치(표시용)
+  const info = { x: e.x, y: e.y, dx: ux, dy: uy, id: e.id, enemy: e.type, mode: pr.mode, dmg, hx: pr.x, hy: pr.y };
+  if (e.hp <= 0 && !e.dead) {
+    e.dead = true; state.stats.kills++; ms.kills++; state.stats.killsByType[e.type]++;
+    pr.kills++;
+    if (pr.kills === 2) state.stats.multiKillShots++;
+    if (pr.kills > state.stats.bestMultiKill) state.stats.bestMultiKill = pr.kills;
+    info.chain = pr.kills;     // 이 발판 한 장으로 잡은 수(표시용)
+    emit(state, 'kill', info);
+  } else emit(state, 'hit', info);
+  return pr.hitIds.length >= pr.maxHits;
+}
+
+// 회전 발판 한 틱. 끝났으면 이유('hits' | 'time' | 'out' | 'fall'), 아니면 ''.
+function moveOrbit(state, pr) {
+  const p = state.player, cfg = state.cfg, o = pr.orbit;
+  // 회전 중에 추락이 확정됐거나 쓰러졌으면 회전만 끝낸다(복귀 순간 궤적이 건너뛰며 맞히는 일을 막는다). 발판은 그대로 소모된다.
+  if (p.status !== 'alive') return 'fall';
+  const c0x = pr.cx, c0y = pr.cy, k0 = pr.k;
+  for (let j = 1; j <= ORBIT_SUB; j++) {
+    const f = j / ORBIT_SUB, off = spinOffset(o, pr.a0, k0 + f);
+    const tx = c0x + (p.x - c0x) * f + off.x, ty = c0y + (p.y - c0y) * f + off.y;
+    let len = Math.hypot(tx - pr.x, ty - pr.y);
+    if (len > 1e-12) { pr.dx = (tx - pr.x) / len; pr.dy = (ty - pr.y) / len; }
+    for (;;) {
+      const c = firstContact(state, pr, pr.dx, pr.dy, len);
+      if (!c) break;
+      pr.x += pr.dx * c.t; pr.y += pr.dy * c.t;
+      if (applyHit(state, pr, c.e, pr.dx, pr.dy)) return 'hits';
+      len = Math.max(0, len - c.t);
+    }
+    pr.x = tx; pr.y = ty;
+    if (pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH) return 'out';
+  }
+  pr.k = k0 + 1; pr.cx = p.x; pr.cy = p.y;
+  return pr.k >= o.ticks ? 'time' : '';
+}
+
 function updateProjectiles(state, dt) {
   const cfg = state.cfg, list = state.projectiles;
   for (let k = list.length - 1; k >= 0; k--) {
@@ -305,49 +378,30 @@ function updateProjectiles(state, dt) {
     // 이번 틱에 발사된 발판은 다음 틱부터 움직인다(발판 한 틱 1회 전이).
     const tile = state.tiles[pr.tileId];
     if (tile.lastTick === state.tick) continue;
-    let len = Math.min(pr.speed * dt, pr.range - pr.dist);
-    const ms = state.stats.byMode[pr.mode];
-    let ended = false;
-    for (;;) {
-      // 남은 이동 구간에서 가장 먼저 닿는 적을 찾는다(스윕).
-      let bestT = Infinity, bestE = null;
-      for (const e of state.enemies) {
-        if (pr.hitIds.length > 0 && pr.hitIds.indexOf(e.id) >= 0) continue;
-        const hitR = pr.radius + e.r;
-        const ox = e.x - pr.x, oy = e.y - pr.y;
-        const proj = ox * pr.dx + oy * pr.dy;
-        const perp2 = ox * ox + oy * oy - proj * proj;
-        if (perp2 > hitR * hitR) continue;
-        const half = Math.sqrt(hitR * hitR - perp2);
-        let t = proj - half;
-        if (t < 0) { if (proj + half < 0) continue; t = 0; }
-        if (t <= len + EPS && t < bestT) { bestT = t; bestE = e; }
+    if (pr.orbit) {
+      const why = moveOrbit(state, pr);
+      if (why === '') continue;
+      state.stats.spinEnds[why]++;
+      if (pr.hitIds.length === 0) { state.stats.misses++; emit(state, 'miss', { x: pr.x, y: pr.y, mode: pr.mode, why }); }
+      else if (why !== 'hits') emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode, why });
+    } else {
+      let len = Math.min(pr.speed * dt, pr.range - pr.dist);
+      let ended = false;
+      for (;;) {
+        // 남은 이동 구간에서 가장 먼저 닿는 적을 찾는다(스윕).
+        const c = firstContact(state, pr, pr.dx, pr.dy, len);
+        if (!c) break;
+        pr.x += pr.dx * c.t; pr.y += pr.dy * c.t;
+        if (applyHit(state, pr, c.e, pr.dx, pr.dy)) { ended = true; break; }
+        pr.dist += c.t; len = Math.max(0, len - c.t);
       }
-      if (!bestE) break;
-      pr.x += pr.dx * bestT; pr.y += pr.dy * bestT;
-      const dmg = pr.dmg[pr.hitIds.length];
-      pr.hitIds.push(bestE.id);
-      bestE.hp -= dmg; bestE.hitAt = state.time;
-      state.stats.hits++; ms.hits++;
-      if (pr.hitIds.length === 1) ms.shotsHit++;
-      const info = { x: bestE.x, y: bestE.y, dx: pr.dx, dy: pr.dy, id: bestE.id, enemy: bestE.type, mode: pr.mode, dmg };
-      if (bestE.hp <= 0 && !bestE.dead) {
-        bestE.dead = true; state.stats.kills++; ms.kills++; state.stats.killsByType[bestE.type]++;
-        pr.kills++;
-        if (pr.kills === 2) state.stats.multiKillShots++;
-        if (pr.kills > state.stats.bestMultiKill) state.stats.bestMultiKill = pr.kills;
-        info.chain = pr.kills;     // 이 발판 한 장으로 잡은 수(표시용)
-        emit(state, 'kill', info);
-      } else emit(state, 'hit', info);
-      if (pr.hitIds.length >= pr.maxHits) { ended = true; break; }
-      pr.dist += bestT; len = Math.max(0, len - bestT);
-    }
-    if (!ended) {
-      pr.x += pr.dx * len; pr.y += pr.dy * len; pr.dist += len;
-      const out = pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH;
-      if (!out && pr.dist < pr.range - EPS) continue;
-      if (pr.hitIds.length === 0) { state.stats.misses++; emit(state, 'miss', { x: pr.x, y: pr.y, mode: pr.mode }); }
-      else emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode });
+      if (!ended) {
+        pr.x += pr.dx * len; pr.y += pr.dy * len; pr.dist += len;
+        const out = pr.x < 0 || pr.y < 0 || pr.x > cfg.mapW || pr.y > cfg.mapH;
+        if (!out && pr.dist < pr.range - EPS) continue;
+        if (pr.hitIds.length === 0) { state.stats.misses++; emit(state, 'miss', { x: pr.x, y: pr.y, mode: pr.mode }); }
+        else emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode });
+      }
     }
     tile.state = 'SPENT'; tile.lastTick = state.tick;
     list.splice(k, 1);

@@ -50,6 +50,8 @@ export function emptyStats() {
     // P2-A: 방식별 기록(shots 투척, shotsHit 한 마리 이상 맞힌 투척, hits 맞힌 횟수, kills 처치), 한 발 다중 처치, 종류별 등장·처치
     byMode: { normal: { shots: 0, shotsHit: 0, hits: 0, kills: 0 }, spin: { shots: 0, shotsHit: 0, hits: 0, kills: 0 }, pierce: { shots: 0, shotsHit: 0, hits: 0, kills: 0 } },
     multiKillShots: 0, bestMultiKill: 0, modeSwitches: 0,
+    // p2-a2: 회전이 끝난 이유(hits 네 번째 명중, time 한 바퀴 끝, out 맵 밖, fall 회전 중 추락)
+    spinEnds: { hits: 0, time: 0, out: 0, fall: 0 },
     spawnedByType: { normal: 0, fast: 0, heavy: 0 }, killsByType: { normal: 0, fast: 0, heavy: 0 },
   };
 }
