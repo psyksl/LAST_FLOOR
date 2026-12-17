@@ -165,3 +165,45 @@ export function makeKiteBot(style) {
     return out;
   };
 }
+
+// 파편·예비 발판을 쓰는 봇(P2-B 측정용 자동 입력). 이동 사격 봇의 입력에 아래를 덧붙인다. 사람 플레이가 아니다.
+// use: 'ignore' 덧붙이지 않음(지나가다 닿은 파편만 주워진다) | 'use' 빈손이고 적이 4칸 안이면 Q로 예비를 든다, 사방이 구멍이면 F로 한 칸을 놓는다
+//      | 'collect' use에 더해, 4.5칸 안에 적이 없으면 6칸 안의 가장 가까운 더미 쪽으로 걷는다(구멍은 피한다)
+export function makeShardBot(style, use) {
+  const kite = makeKiteBot(style);
+  return function shardBot(state, tickIdx) {
+    const out = kite(state, tickIdx);
+    const p = state.player, g = state.grid, h = state.hand;
+    if (use === 'ignore' || p.status !== 'alive') return out;
+    let nd = Infinity;
+    for (const e of state.enemies) if (e.entered) nd = Math.min(nd, Math.hypot(e.x - p.x, e.y - p.y));
+    const pcx = Math.floor(p.x), pcy = Math.floor(p.y);
+    if (state.reserve.length > 0) {
+      const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      if (nb.every((d) => !isFloor(g, pcx + d[0], pcy + d[1]))) {       // 한 칸 섬: 바깥 바닥과 닿는 이웃 구멍에 F
+        for (const d of nb) {
+          const cx = pcx + d[0], cy = pcy + d[1];
+          if (cx < 0 || cy < 0 || cx >= g.w || cy >= g.h) continue;
+          if (nb.some((q) => (cx + q[0] !== pcx || cy + q[1] !== pcy) && isFloor(g, cx + q[0], cy + q[1]))) { out.cx = cx + 0.5; out.cy = cy + 0.5; out.f = true; out.lmb = false; return out; }
+        }
+      }
+      if (h.state === 'empty' && nd < 4 && tickIdx % 3 === 0) { out.q = true; out.lmb = false; }
+    }
+    if (use === 'collect' && nd > 4.5 && !p.moveLock) {
+      let best = null, bd = 6;
+      for (let cy = Math.max(0, pcy - 6); cy <= Math.min(g.h - 1, pcy + 6); cy++) for (let cx = Math.max(0, pcx - 6); cx <= Math.min(g.w - 1, pcx + 6); cx++) {
+        if (!state.piles[cy * g.w + cx]) continue;
+        const d = Math.hypot(cx + 0.5 - p.x, cy + 0.5 - p.y);
+        if (d < bd) { bd = d; best = [cx + 0.5, cy + 0.5]; }
+      }
+      if (best) {
+        const mx = Math.sign(Math.round((best[0] - p.x) * 2)), my = Math.sign(Math.round((best[1] - p.y) * 2)), len = Math.hypot(mx, my) || 1;
+        const fl = (x, y) => isFloor(g, Math.floor(x), Math.floor(y));
+        let ok = mx !== 0 || my !== 0;
+        for (const s of [0.35, 0.7, 1.1]) if (!fl(p.x + mx / len * s, p.y + my / len * s) || !fl(p.x + mx / len * s, p.y) || !fl(p.x, p.y + my / len * s)) ok = false;
+        if (ok) { out.mx = mx; out.my = my; }
+      }
+    }
+    return out;
+  };
+}

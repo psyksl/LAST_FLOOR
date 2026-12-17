@@ -32,7 +32,7 @@ test('최종 맵 기록: 마지막 안전 칸, 둘레 4칸, 대각선, 20줄 맵
 });
 
 test('종료 시 비행 중인 발판이 요약에 나오고, 회전이 끝난 이유의 합계가 회전 투척 수와 같다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const e = addEnemy(s, 11.7, 10.5, 'heavy'); still(s);
   give(s); s.fireReadyAt = 0; run(s, 1, { cx: 14, cy: 10.5, lmb: true, slot: 2 });     // 회전 1(아직 못 맞힘)
   let t = buildSummary(s, 'test');
@@ -53,7 +53,7 @@ test('종료 시 비행 중인 발판이 요약에 나오고, 회전이 끝난 �
 
 test('무작위 90초 런의 매 틱에서: 발사 = 맞힌 발사 + 빗나감 + 비행 중 못 맞힘, 회전 투척 = 끝난 이유 합계 + 비행 중인 회전', () => {
   const rng = makeRng(99);
-  const s = createState(makeConfig({ seed: 31337, playerMaxHp: 100000, fallDamagePct: 0.02 }), makePreset({ mode: 'slice', startSkill: 'spin' }));
+  const s = createState(makeConfig({ seed: 31337, playerMaxHp: 100000, fallDamagePct: 0.02 }), makePreset({ mode: 'slice', spin: true }));
   let mv = [0, 0];
   for (let i = 0; i < 5400 && !s.over; i++) {
     if (rng() < 0.04) mv = [Math.floor(rng() * 3) - 1, Math.floor(rng() * 3) - 1];

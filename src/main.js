@@ -2,34 +2,30 @@
 // 게임 규칙은 sim/에만 있고, 여기서는 입력을 틱에 전달하고 결과를 그린다.
 import { BUILD_ID, DEFAULT_CONFIG, makeConfig, makePreset } from './config.js';
 import { createState } from './sim/state.js';
-import { inMap } from './sim/rules.js';
 import { step, cancelPending, makeEnemy } from './sim/step.js';
-import { checkInvariants, floorCount, buildSummary } from './sim/metrics.js';
+import { checkInvariants, floorCount, buildSummary, groundShards } from './sim/metrics.js';
 import { isFloor } from './sim/grid.js';
 import { makeLoop, consumeFrame, loopAlpha } from './loop.js';
 import { makeCamera, screenToWorld, worldToScreen, hudLayout, pointInRects } from './render/camera.js';
-import { drawWorld, drawHud, drawStartPick, HINT_TEXT, MODE_NAME, ENEMY_COLOR } from './render/draw.js';
+import { drawWorld, drawHud, drawStartPick, HINT_TEXT, MODE_NAME, ENEMY_COLOR, pileSlot } from './render/draw.js';
 import { makeAudio, audioUnlock, sfxThrow, sfxHit, sfxHitHeavy, sfxKill, sfxFall, sfxHarvest, sfxPlace, sfxHurt, sfxSwitch, measureSfx } from './render/audio.js';
 import { createInput, inputClear, inputPoll } from './input/input.js';
 
 const RESULT_TITLE = { time: '90초 완주', hp: '패배 · HP 0', fall: '패배 · 추락', '': '중단' };
 const OPTION_HELP = {
   mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락, 공격 방식을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 30초부터 고속 적, 60초부터 중장갑 적이 섞입니다. 90초를 버티면 완주입니다.' },
-  startSkill: {
-    spin: '일반(1번) + 회전(2번). 회전은 클릭한 방향에서 시작해 내 주위를 같은 거리(1.2칸)로 시계 방향 한 바퀴 빠르게 휘두릅니다(0.35초). 걸어가면 같이 따라옵니다. 가까이 붙은 적을 걷어 냅니다. 피해 65, 최대 4마리.',
-    pierce: '일반(1번) + 관통(4번). 관통은 좁지만 멀리 가고 줄지어 선 적을 꿰뚫습니다. 피해 75→70→65→60, 최대 4마리, 사거리 10칸.',
-  },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
   holeSlow: { '': '끔: 구멍 위의 적이 느려지지 않습니다.', 1: '켬: 구멍 위에 있는 적의 속도가 0.70배가 됩니다(p2-a1을 해 보셨을 때의 설정).' },
 };
 
 const app = {
   ui: 'menu',             // 'menu' | 'pick' | 'playing' | 'ending' | 'paused' | 'result'
-  sel: { mode: 'slice', startSkill: 'spin', holeSlow: '', terrain: false, start: 'fixed' },   // holeSlow: '' 끔 | '1' 켬
+  sel: { mode: 'slice', holeSlow: '', terrain: false, start: 'fixed' },   // holeSlow: '' 끔 | '1' 켬
   cfgOverrides: {}, cfg: makeConfig(),
   state: null, cam: null, layout: null,
   loop: null, input: null, audio: makeAudio(),
-  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], chunks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
+  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], chunks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false,
+    chips: [], landing: [], reserveHint: 0, reserveHintShown: false, craftFlash: 0 },   // chips = 날아가는 파편 조각, landing = 아직 내려앉지 않은 더미(표시 전용)
   shakeOn: true, dmgNumOn: true,
   vw: 1280, vh: 720, dpr: 1,
   lastT: null, animT: 0, endAt: 0, debug: false, hover: null,
@@ -57,7 +53,7 @@ function relayout() {
 function currentPresetObj(startCx, startCy) {
   const s = app.sel;
   return makePreset({
-    mode: s.mode, startSkill: s.startSkill, holeSlow: !!s.holeSlow, terrain: !!s.terrain,
+    mode: s.mode, holeSlow: !!s.holeSlow, terrain: !!s.terrain,
     startCx: startCx == null ? null : startCx, startCy: startCy == null ? null : startCy,
   });
 }
@@ -65,6 +61,7 @@ function resetFx() {
   const fx = app.fx;
   fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.sparks.length = 0; fx.chunks.length = 0; fx.recoil.clear(); fx.trails.clear();
   fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0; fx.holdHint = 0; fx.holdHintShown = false;
+  fx.chips.length = 0; fx.landing.length = 0; fx.reserveHint = 0; fx.reserveHintShown = false; fx.craftFlash = 0;
 }
 function beginRun(startCx, startCy) {
   app.cfg = makeConfig(app.cfgOverrides);
@@ -274,12 +271,14 @@ function shatter(ev, r, n, stop) {
 function onSimEvents(events) {
   const fx = app.fx, A = app.audio, c = app.cfg;
   const stopOf = (ms) => Math.min(80, Math.max(0, ms)) / 1000;      // 정지 표현은 0~80ms 범위
+  let lastStop = 0;                 // 방금 처리한 명중의 정지 표현 길이(일반 발판은 그만큼 박혀 있다가 깨진다)
   for (const ev of events) {
     switch (ev.type) {
       case 'fire': sfxThrow(A, ev.mode); break;
       case 'hit': case 'kill': {
         const kill = ev.type === 'kill', multi = kill && ev.chain >= 2, heavy = ev.enemy === 'heavy', col = ENEMY_COLOR[ev.enemy];
         const stop = stopOf(kill ? (multi ? c.hitStopMultiMs : c.hitStopMs) : c.hitStopHitMs);
+        lastStop = stop;
         const r = heavy ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
         // 닿은 자리: 발판 위치에서 적 쪽으로 발판 반경만큼(발판과 적의 겉이 만나는 곳). 적 중심보다 멀어지지 않게 한다
         const ox = ev.x - ev.hx, oy = ev.y - ev.hy, od = Math.hypot(ox, oy), reach = Math.max(0, od - r);
@@ -310,9 +309,42 @@ function onSimEvents(events) {
         }
         break;
       }
-      case 'miss': case 'projEnd':      // 끝난 자리의 작은 조각. 회전이 맵 밖에서 끝났으면 그리지 않는다
-        if (inMap(c, ev.x, ev.y)) burst(ev.x, ev.y, ev.type === 'miss' ? 4 : 3, '#a9c0d8', 1.8, 0.085, 0.20, 0);
+      case 'break': {                   // 발판은 비행이 끝난 자리에서 한 번 깨지고, 그 조각이 파편 더미가 놓일 자리로 흩어진다(표시 전용. 더미는 이미 그 칸에 있다)
+        const delay = ev.mode === 'normal' && ev.hit ? lastStop : 0, fly = 0.20, g = app.state.grid, used = new Map();
+        for (const sp of ev.spots) {
+          const i = sp.cy * g.w + sp.cx;
+          let base = 0;
+          if (sp.fate === 'pile') {
+            const later = ev.spots.filter((q) => q.fate === 'pile' && q.cx === sp.cx && q.cy === sp.cy).reduce((a, q) => a + q.n, 0);
+            base = Math.max(0, app.state.piles[i] - later) + (used.get(i) || 0);   // 이번에 생기기 전의 더미 크기 + 이번에 먼저 놓인 수
+            used.set(i, (used.get(i) || 0) + sp.n);
+            fx.landing.push({ i, n: sp.n, left: delay + fly });
+          }
+          for (let j = 0; j < sp.n; j++) {
+            const to = sp.fate === 'pile' ? pileSlot(sp.cx, sp.cy, base + j) : { x: sp.x + (j - 1) * 0.10, y: sp.y + (j % 2) * 0.08 };
+            fx.chips.push({ x0: ev.x, y0: ev.y, x1: to.x, y1: to.y, age: -delay, life: fly, fate: sp.fate, rot: j * 1.3 });
+          }
+        }
+        lastStop = 0;
         break;
+      }
+      case 'absorb': {                  // 주운 파편이 플레이어에게 빨려 온다(표시 전용. 지갑에는 이미 들어왔다)
+        const g = app.state.grid, i = ev.cy * g.w + ev.cx;
+        let wait = 0;
+        for (const ld of fx.landing) if (ld.i === i) wait = Math.max(wait, ld.left);
+        for (let j = 0; j < Math.min(9, ev.n); j++) {
+          const from = pileSlot(ev.cx, ev.cy, j);
+          fx.chips.push({ x0: from.x, y0: from.y, toPlayer: true, age: -wait - j * 0.012, life: 0.16, fate: 'take', rot: j * 1.3 });
+        }
+        break;
+      }
+      case 'craft':                     // 예비 발판 1장 완성
+        sfxSwitch(A); fx.craftFlash = 1; addHint('crafted');
+        if (!fx.reserveHintShown) { fx.reserveHintShown = true; fx.reserveHint = 4.0; }   // 처음 만들었을 때 한 번: Q와 F 안내
+        break;
+      case 'reserveLoad': sfxHarvest(A); break;
+      case 'pileLost': addHint('pileLost'); break;
+      case 'capBlocked': addHint('capBlocked'); break;
       case 'harvestDone':
         sfxHarvest(A);
         if (!fx.holdHintShown) { fx.holdHintShown = true; fx.holdHint = 3.2; }        // 발판을 처음 들었을 때 한 번
@@ -346,7 +378,7 @@ function updateFx(dt) {
     q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.92; q.vy *= 0.92;
     if (q.age >= q.life) fx.particles.splice(i, 1);
   }
-  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts, fx.sparks]) {
+  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts, fx.sparks, fx.chips]) {
     for (let i = list.length - 1; i >= 0; i--) { list[i].age += dt; if (list[i].age >= list[i].life) list.splice(i, 1); }
   }
   for (const [id, rc] of fx.recoil) { rc.age += dt; if (rc.age >= rc.life) fx.recoil.delete(id); }
@@ -363,7 +395,8 @@ function updateFx(dt) {
   }
   fx.hurtFlash = Math.max(0, fx.hurtFlash - dt / 0.35);
   fx.shake = Math.max(0, fx.shake - dt / 0.12);
-  fx.holdHint = Math.max(0, fx.holdHint - dt);
+  fx.holdHint = Math.max(0, fx.holdHint - dt); fx.reserveHint = Math.max(0, fx.reserveHint - dt); fx.craftFlash = Math.max(0, fx.craftFlash - dt / 0.6);
+  for (let i = fx.landing.length - 1; i >= 0; i--) { fx.landing[i].left -= dt; if (fx.landing[i].left <= 0) fx.landing.splice(i, 1); }
   if (fx.deathFade > 0) fx.deathFade = Math.max(0, fx.deathFade - dt / 0.5);
 }
 
@@ -380,7 +413,7 @@ function advance(frameDt) {
   const n = consumeFrame(app.loop, frameDt);
   for (let i = 0; i < n; i++) {
     const raw = inputPoll(I), w = cursorWorld();
-    const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
+    const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, q: raw.q, f: raw.f, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
     onSimEvents(events);
     trackTrails(st);
     if (st.tick % 30 === 0 || st.over) {
@@ -402,7 +435,7 @@ function advance(frameDt) {
 // ---------- 그리기 ----------
 function debugLines() {
   const st = app.state, p = st.player, h = st.hand, c = app.cfg, f = app.frames;
-  const cnt = { FLOOR: 0, HELD: 0, IN_FLIGHT: 0, SPENT: 0 };
+  const cnt = { FLOOR: 0, HELD: 0, IN_FLIGHT: 0, RESERVE: 0, SPENT: 0 }, sh = st.stats.shards;
   for (const t of st.tiles) cnt[t.state]++;
   const inv = checkInvariants(st);
   return [
@@ -412,7 +445,8 @@ function debugLines() {
     'mode ' + st.mode + ' · hand ' + h.state + (h.tileId >= 0 ? ' #' + h.tileId : '') + ' · fire ready ' + Math.max(0, st.fireReadyAt - st.time).toFixed(2) + 's',
     'cursor (' + st.cursorX.toFixed(2) + ', ' + st.cursorY.toFixed(2) + ') cell (' + Math.floor(st.cursorX) + ',' + Math.floor(st.cursorY) + ')',
     'enemies ' + st.enemies.length + '/' + c.enemyCap + ' · proj ' + st.projectiles.length + ' · spawn ' + st.spawnIdx + '/' + st.schedule.length,
-    'tiles FLOOR ' + cnt.FLOOR + ' + HELD ' + cnt.HELD + ' + FLIGHT ' + cnt.IN_FLIGHT + ' + SPENT ' + cnt.SPENT + ' = ' + st.initialTiles + ' · ' + (inv.length ? 'VIOLATION ' + inv[0] : 'invariants OK'),
+    'tiles FLOOR ' + cnt.FLOOR + ' + HELD ' + cnt.HELD + ' + FLIGHT ' + cnt.IN_FLIGHT + ' + RESERVE ' + cnt.RESERVE + ' + SPENT ' + cnt.SPENT + ' = ' + st.initialTiles + ' + crafted ' + sh.crafted + ' · ' + (inv.length ? 'VIOLATION ' + inv[0] : 'invariants OK'),
+    'shards made ' + sh.made + ' = lost ' + (sh.lostHole + sh.lostOut + sh.lostHarvest) + ' + crafted ' + sh.craftSpent + ' + wallet ' + st.wallet + ' + ground ' + groundShards(st) + ' · cap blocks ' + sh.capBlocks,
     'speed ' + c.playerSpeed + ' · enemy ' + c.enemySpeedPct + '% · reach ' + c.harvestRange + ' · harvest ' + c.harvestTime + 's · fire ' + c.fireInterval + 's · proj ' + c.projSpeed + ' · grace ' + c.fallGrace + 's',
   ];
 }
@@ -429,7 +463,7 @@ function renderFrame() {
   app.cam = cam;
   drawWorld(c, st, cam, alpha, app.fx, app.animT);
   if (app.ui === 'pick') drawStartPick(c, st, cam, app.hover, app.animT);
-  else drawHud(c, st, cam, app.layout, app.fx, app.animT, { floor: floorCount(st), muted: app.audio.muted, shakeOn: app.shakeOn, holdHint: app.fx.holdHint, debugLines: app.debug ? debugLines() : null });
+  else drawHud(c, st, cam, app.layout, app.fx, app.animT, { floor: floorCount(st), muted: app.audio.muted, shakeOn: app.shakeOn, holdHint: app.fx.holdHint, reserveHint: app.fx.reserveHint, craftFlash: app.fx.craftFlash, debugLines: app.debug ? debugLines() : null });
 }
 function appFrame(ts) {
   window.requestAnimationFrame(appFrame);
@@ -467,7 +501,6 @@ function readParams() {
 function applyParams(pm) {
   const s = app.sel;
   if (pm.mode === 'slice' || pm.mode === 'practice') s.mode = pm.mode;
-  if (pm.skill === 'spin' || pm.skill === 'pierce') s.startSkill = pm.skill;
   if (pm.holeSlow === '1') s.holeSlow = '1';
   if (pm.terrain === '1') s.terrain = true;          // 자체 QA 전용(메뉴에 없음)
   if (pm.shake === '0') app.shakeOn = false;
@@ -488,7 +521,7 @@ function boot() {
   ctx2d = canvasEl.getContext('2d');
   for (const id of ['menu', 'pause', 'result', 'btnStart', 'btnResume', 'btnPauseRestart', 'btnPauseEnd', 'btnPauseMenu',
     'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake', 'chkDmg']) dom[id] = document.getElementById(id);
-  dom.buildTag.textContent = 'P2-A 조정 빌드 · ' + BUILD_ID;
+  dom.buildTag.textContent = 'P2-B 빌드 · ' + BUILD_ID;
   app.input = createInput(canvasEl, { onKey: onKeyGlobal, onMouseDown: onMouseDownGlobal, onBlur: pauseRun });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRun(); });
   window.addEventListener('resize', resizeStage);
@@ -510,6 +543,20 @@ function boot() {
     spawn(type, x, y) { const e = makeEnemy(app.state, type, x, y, 0, true); app.state.enemies.push(e); return e.id; },
     // 자체 QA 전용: 효과음 하나를 소리 없이 계산해 크기(최댓값, 처음 0.25초의 평균 크기)를 잰다. 귀로 듣는 확인을 대신하지 않는다.
     measureSfx,
+    // 자체 QA 전용(시연 장면의 시작 상태): 칸을 처음부터 구멍이었던 것처럼 만든다. 서 있는 칸에는 쓰지 않는다.
+    carve(cx, cy) {
+      const st = app.state, g = st.grid, i = cy * g.w + cx, id = g.tile[i];
+      if (id < 0 || st.piles[i] > 0) return false;
+      g.tile[i] = -1; g.holeSince[i] = -1; st.tiles[id].state = 'SPENT'; st.carved = (st.carved || 0) + 1;
+      return true;
+    },
+    // 자체 QA 전용: 맵 구석의 발판 하나를 예비 발판으로 옮긴다(새로 만들지 않으므로 두 장부가 그대로 맞는다). 탈출 시연의 시작 상태용.
+    stock(cx, cy) {
+      const st = app.state, g = st.grid, i = cy * g.w + cx, id = g.tile[i];
+      if (id < 0 || st.piles[i] > 0 || st.reserve.length >= st.cfg.reserveCap) return false;
+      g.tile[i] = -1; g.holeSince[i] = -1; st.tiles[id].state = 'RESERVE'; st.tiles[id].cx = -1; st.tiles[id].cy = -1; st.reserve.push(id);
+      return true;
+    },
   };
   window.requestAnimationFrame(appFrame);
 }

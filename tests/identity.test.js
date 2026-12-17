@@ -12,7 +12,7 @@ import { IDENTITY_RUNS, makeScriptedInput, decodeLog, playRun } from './helpers/
 const golden = JSON.parse(readFileSync(new URL('./golden/b2_identity.json', import.meta.url), 'utf8'));
 const api = { makeConfig, makePreset, createState, step };
 // 새 빌드에서 p1-b2와 같은 조건을 만드는 설정: 적 종류를 일반만으로 한다. 공격 방식은 입력에 전환이 없으므로 일반 그대로다.
-export const B2_EQUIV_CFG = { mixFast2: 0, mixFast3: 0, mixHeavy3: 0 };
+export const B2_EQUIV_CFG = { mixFast2: 0, mixFast3: 0, mixHeavy3: 0, shardsPerTile: 0 };
 
 for (const run of IDENTITY_RUNS) {
   test('T-A00 p1-b2 동일성: ' + run.name, () => {

@@ -28,6 +28,7 @@ export function carve(state, cx, cy) {
   if (id === HOLE) return;
   g.tile[i] = HOLE; g.holeSince[i] = -1;
   state.tiles[id].state = 'SPENT';
+  state.carved = (state.carved || 0) + 1;   // 던져서 끝난 발판이 아니다(파편 장부 검사에서 구분)
 }
 export function place(state, x, y) {
   const p = state.player;

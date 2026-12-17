@@ -24,8 +24,18 @@ export const HINT_TEXT = {
   justPicked: '방금 든 발판 · 한 번 더 눌러 설치', slotLocked: '아직 없는 공격 방식', slotNone: '비어 있는 칸',
   nothingHeld: '들고 있는 발판 없음', notHole: '빈 칸에만 설치', noAdjacent: '바닥과 이어진 빈 칸에만 설치',
   bounds: '경기장 밖', forward: '진행 방향이라 채취 취소', gone: '채취 취소', busy: '채취 취소', fall: '채취 취소',
+  noReserve: '예비 발판 없음', load_noReserve: '예비 발판 없음', load_harvesting: '채취 중에는 예비 발판을 들 수 없음',
+  crafted: '예비 발판 +1', pileLost: '칸 위의 파편도 사라짐', capBlocked: '예비 발판이 가득 차 파편을 더 줍지 못함',
 };
-const HELP_LINE = 'WASD 이동 · 좌클릭 채취(강조된 칸) → 좌클릭 발사 · E 정밀 채취 · 우클릭 설치 · 1·2·4 또는 휠 공격 방식 · ESC 정지 · M 음소거';
+const HELP_LINE = 'WASD 이동 · 좌클릭 채취(강조된 칸) → 좌클릭 발사 · E 정밀 채취 · 우클릭 설치 · Q 예비 장전 · F 예비 설치 · 1·4 또는 휠 공격 방식 · ESC 정지 · M 음소거';
+// 파편 더미 안에서 k번째 파편이 놓이는 자리(월드 좌표). 깨진 조각이 내려앉는 자리와 주울 때 떠나는 자리가 같다.
+const PILE_OFF = [[0, 0], [-0.20, -0.15], [0.20, -0.12], [-0.15, 0.20], [0.18, 0.18], [0, -0.28], [-0.30, 0.02], [0.30, 0.03], [0, 0.30]];
+export function pileSlot(cx, cy, k) { const o = PILE_OFF[((k % 9) + 9) % 9]; return { x: cx + 0.5 + o[0], y: cy + 0.5 + o[1] }; }
+// 파편 조각(자원): 발판 색의 작은 네모와 밝은 테두리. 처치 조각(적 색의 세모)과 색·모양이 다르다.
+function shardChip(ctx, x, y, s, fill, edge) {
+  ctx.fillStyle = fill; ctx.fillRect(x - s / 2, y - s / 2, s, s);
+  ctx.strokeStyle = edge; ctx.lineWidth = Math.max(1, s * 0.16); ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+}
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function setFont(ctx, px, bold) { ctx.font = (bold ? '600 ' : '') + Math.max(11, Math.round(px)) + 'px ' + FONT; }
@@ -144,6 +154,24 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
     ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
     ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
+  }
+
+  // 파편 더미: 칸마다 파편 수만큼(9개까지) 작은 조각을 그리고, 더 많으면 수를 적는다. 아직 날아오는 중인 조각(fx.landing)은 빼고 그린다.
+  // 채취 후보 칸 위의 더미는 주황색으로 바꿔, 그 칸을 뜯으면 함께 사라진다는 것을 알린다.
+  const hide = new Map(), cs = Math.max(5, sc * 0.13);
+  for (const ld of fx.landing) hide.set(ld.i, (hide.get(ld.i) || 0) + ld.n);
+  for (let cy = y0; cy <= y1; cy++) {
+    for (let cx = x0; cx <= x1; cx++) {
+      const i = cy * g.w + cx, n = state.piles[i] - (hide.get(i) || 0);
+      if (n <= 0) continue;
+      const warnPile = !!state.candidate && state.candidate.cx === cx && state.candidate.cy === cy;
+      for (let k = Math.min(9, n) - 1; k >= 0; k--) { const q = pileSlot(cx, cy, k); shardChip(ctx, W(q.x), H(q.y), cs, warnPile ? COLOR.amber : COLOR.tile, warnPile ? '#3a2500' : COLOR.tileEdge); }
+      if (n > 9) {
+        setFont(ctx, sc * 0.20, true); ctx.textAlign = 'right';
+        ctx.lineWidth = Math.max(2, sc * 0.04); ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText('×' + n, W(cx + 0.96), H(cy + 0.95));
+        ctx.fillStyle = '#ffffff'; ctx.fillText('×' + n, W(cx + 0.96), H(cy + 0.95)); ctx.textAlign = 'left';
+      }
+    }
   }
 
   const ppx = lerp(p.px, p.x, alpha), ppy = lerp(p.py, p.y, alpha);
@@ -357,6 +385,15 @@ export function drawWorld(ctx, state, cam, alpha, fx, now) {
     } else ctx.fillRect(W(q.x) - s / 2, H(q.y) - s / 2, s, s);
   }
   ctx.globalAlpha = 1;
+  // 날아가는 파편 조각(표시 전용): 깨진 자리 → 더미가 놓일 자리(작은 포물선), 더미 → 플레이어(빨려 온다). 구멍이나 맵 밖으로 간 조각은 어두워지고 작아지며 사라진다.
+  for (const ch of fx.chips) {
+    if (ch.age < 0) continue;
+    const t = ch.age / ch.life, e = ch.toPlayer ? t * t : 1 - (1 - t) * (1 - t), lost = ch.fate === 'hole' || ch.fate === 'out';
+    const x = lerp(ch.x0, ch.toPlayer ? ppx : ch.x1, e), y = lerp(ch.y0, ch.toPlayer ? ppy : ch.y1, e) - (ch.toPlayer ? 0 : Math.sin(Math.PI * t) * 0.22);
+    ctx.globalAlpha = lost ? 1 - 0.85 * t : 1;
+    shardChip(ctx, W(x), H(y), cs * (lost ? 1.2 - 0.8 * t : (ch.toPlayer ? 1.1 - 0.4 * t : 1.3 - 0.3 * t)), lost ? '#66788c' : COLOR.tile, lost ? '#93a1b2' : COLOR.tileEdge);
+  }
+  ctx.globalAlpha = 1;
   // 글자: 피해 숫자(명중 흰색, 처치 주황색. 적 머리 위로 떠오른다)와 한 발로 여러 마리를 잡았을 때의 "×2", "×3"(금색, 더 크고 더 위)
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const tx of fx.texts) {
@@ -398,11 +435,27 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
   ctx.fillRect(st.x + 120 * u, st.y + 52 * u, 20 * u, 20 * u);
   ctx.strokeStyle = held ? COLOR.tileEdge : '#445466'; ctx.strokeRect(st.x + 120 * u + 0.5, st.y + 52 * u + 0.5, 20 * u - 1, 20 * u - 1);
   setFont(ctx, 14 * u, false); ctx.fillStyle = COLOR.dim;
-  const handText = state.hand.state === 'harvesting' ? '채취 중…' : (held ? '좌클릭 발사 · 우클릭 설치' : '');
+  const nRes = state.reserve.length;
+  const handText = state.hand.state === 'harvesting' ? '채취 중…' : (held ? '좌클릭 발사 · 우클릭 설치' : (nRes > 0 ? 'Q 예비 장전 · F 예비 설치' : ''));
   ctx.fillText(handText, st.x + 152 * u, st.y + 68 * u);
   setFont(ctx, 18 * u, true); ctx.fillStyle = COLOR.text;
   const pct = (100 * info.floor / state.initialTiles).toFixed(1);
   ctx.fillText('남은 바닥 ' + info.floor + ' / ' + state.initialTiles + ' (' + pct + '%)', st.x + 14 * u, st.y + 104 * u);
+  // 예비 발판 칸(최대 3)과 파편 진행(다음 한 장까지). 방금 만든 칸은 잠깐 밝게 빛난다. 예비가 가득 차면 막대가 주황색이 된다.
+  const full = nRes >= cfg.reserveCap, ry = st.y + 124 * u;
+  ctx.fillStyle = nRes > 0 ? COLOR.text : COLOR.dim; ctx.fillText('예비', st.x + 14 * u, st.y + 140 * u);
+  for (let k = 0; k < cfg.reserveCap; k++) {
+    const rx = st.x + (62 + 26 * k) * u, has = k < nRes;
+    ctx.fillStyle = has ? COLOR.tile : '#2a3644'; ctx.fillRect(rx, ry, 20 * u, 20 * u);
+    if (has && k === nRes - 1 && info.craftFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + info.craftFlash.toFixed(3) + ')'; ctx.fillRect(rx - 3 * u, ry - 3 * u, 26 * u, 26 * u); }
+    ctx.strokeStyle = has ? COLOR.tileEdge : '#445466'; ctx.lineWidth = Math.max(1, u); ctx.strokeRect(rx + 0.5, ry + 0.5, 20 * u - 1, 20 * u - 1);
+  }
+  ctx.fillStyle = COLOR.dim; ctx.fillText('파편', st.x + 154 * u, st.y + 140 * u);
+  const sx0 = st.x + 200 * u, sw = 92 * u;
+  ctx.fillStyle = '#1b232d'; ctx.fillRect(sx0, ry + 3 * u, sw, 14 * u);
+  ctx.fillStyle = full ? COLOR.amber : COLOR.tile; ctx.fillRect(sx0, ry + 3 * u, sw * Math.min(1, state.wallet / cfg.craftCost), 14 * u);
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.strokeRect(sx0 + 0.5, ry + 3 * u + 0.5, sw - 1, 14 * u - 1);
+  ctx.fillStyle = COLOR.text; ctx.textAlign = 'right'; ctx.fillText(state.wallet + ' / ' + cfg.craftCost, st.x + st.w - 14 * u, st.y + 140 * u); ctx.textAlign = 'left';
 
   // 상단 중앙: 시간, 처치
   const tp = layout.top; panel(ctx, tp, u);
@@ -418,7 +471,7 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
   }
   ctx.textAlign = 'left';
 
-  // 공격 슬롯 5칸(고정): 1 일반, 2 회전, 4 관통. 아직 없는 방식은 자물쇠와 이름, P2에 없는 3·5번은 번호와 빗금만.
+  // 공격 슬롯 5칸(고정): 1 일반, 4 관통. P2에서 쓰지 않는 2(회전, V5-20)·3·5번은 번호와 빗금만. 아직 없는 방식은 자물쇠와 이름.
   const sl = layout.slots;
   for (let n = 1; n <= 5; n++) {
     const m = SLOT_MODES[n], bx2 = sl.x + (n - 1) * (sl.slotW + sl.slotGap), r = { x: bx2, y: sl.y, w: sl.slotW, h: sl.h };
@@ -428,7 +481,7 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
     setFont(ctx, 15 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
     ctx.fillText(String(n), r.x + 7 * u, r.y + 19 * u);
     const icx = r.x + r.w / 2, icy = r.y + 27 * u;
-    if (!m) {                       // 빗금
+    if (!m || (m === 'spin' && !owned)) {   // 빗금
       ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4 * u, r.y + 24 * u, r.w - 8 * u, r.h - 28 * u); ctx.clip();
       ctx.strokeStyle = 'rgba(147,161,178,0.35)'; ctx.lineWidth = Math.max(1, 2 * u);
       ctx.beginPath(); for (let k = -r.h; k < r.w; k += 9 * u) { ctx.moveTo(r.x + k, r.y + r.h); ctx.lineTo(r.x + k + r.h, r.y); } ctx.stroke();
@@ -491,11 +544,13 @@ export function drawHud(ctx, state, cam, layout, fx, now, info) {
   if (line1) { ctx.fillStyle = COLOR.dim; ctx.fillText(line1, 22 * u, cam.vh - 40 * u); }
   ctx.fillStyle = COLOR.text; ctx.fillText(HELP_LINE, 22 * u, cam.vh - 19 * u);
 
-  // 발판을 처음 들었을 때의 안내(화면 아래, 짧게)
-  if (info.holdHint > 0) {
-    ctx.globalAlpha = Math.min(1, info.holdHint / 0.4);
+  // 발판을 처음 들었을 때와 예비 발판을 처음 만들었을 때의 안내(화면 아래, 짧게. 둘이 겹치면 위아래로 쌓는다)
+  let bn = 0;
+  for (const [left, ht] of [[info.holdHint, '좌클릭 발사  /  우클릭 설치'], [info.reserveHint, '예비 발판 완성  ·  Q 손에 들기  /  F 구멍에 바로 설치']]) {
+    if (!(left > 0)) continue;
+    ctx.globalAlpha = Math.min(1, left / 0.4);
     setFont(ctx, 24 * u, true); ctx.textAlign = 'center';
-    const ht = '좌클릭 발사  /  우클릭 설치', hw = ctx.measureText(ht).width + 36 * u, hy = cam.vh - hh - 64 * u;
+    const hw = ctx.measureText(ht).width + 36 * u, hy = cam.vh - hh - (64 + 50 * bn++) * u;
     ctx.fillStyle = 'rgba(5,8,12,0.85)'; ctx.fillRect(cam.vw / 2 - hw / 2, hy, hw, 42 * u);
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(1, u); ctx.strokeRect(cam.vw / 2 - hw / 2 + 0.5, hy + 0.5, hw - 1, 42 * u - 1);
     ctx.fillStyle = '#ffffff'; ctx.fillText(ht, cam.vw / 2, hy + 30 * u);

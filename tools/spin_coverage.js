@@ -4,7 +4,7 @@
 import { mk, run, place, addEnemy, give } from '../tests/helpers/util.js';
 
 function hitAt(type, dx, dy, px, py) {
-  const s = mk({ startSkill: 'spin' }); place(s, px, py);
+  const s = mk({ spin: true }); place(s, px, py);
   const e = addEnemy(s, px + dx, py + dy, type); e.speed = 0;
   give(s); s.fireReadyAt = 0;
   run(s, 1, { cx: px + 3, cy: py, lmb: true, slot: 2 });
@@ -35,7 +35,7 @@ console.log('벽 근처(왼쪽 벽에서 떨어진 거리별, 겨누는 방향 7
 for (const wall of [0.3, 0.5, 1.0, 1.5, 1.8, 2.0]) {
   let full = 0, sum = 0, inside = 0, pts = 0;
   for (let a = 0; a < 360; a += 5) {
-    const s = mk({ startSkill: 'spin' }); place(s, wall, 10.5);
+    const s = mk({ spin: true }); place(s, wall, 10.5);
     give(s); s.fireReadyAt = 0;
     const r = a * Math.PI / 180;
     run(s, 1, { cx: wall + Math.cos(r) * 3, cy: 10.5 + Math.sin(r) * 3, lmb: true, slot: 2 });
@@ -53,7 +53,7 @@ console.log('벽에 붙은 플레이어(왼쪽 벽에서 0.5칸) 둘레 1.2칸�
   for (let aim = 0; aim < 360; aim += 45) for (let a = 0; a < 360; a += 15) {
     const r = a * Math.PI / 180, ex = 0.5 + Math.cos(r) * 1.2, ey = 10.5 + Math.sin(r) * 1.2;
     if (ex < 0.36) continue;                      // 맵 안에 온전히 서 있을 수 있는 자리만
-    const s = mk({ startSkill: 'spin' }); place(s, 0.5, 10.5);
+    const s = mk({ spin: true }); place(s, 0.5, 10.5);
     const e = addEnemy(s, ex, ey, 'normal'); e.speed = 0;
     give(s); s.fireReadyAt = 0;
     const ar = aim * Math.PI / 180;

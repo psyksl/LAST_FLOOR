@@ -1,5 +1,5 @@
 // LAST FLOOR — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1과 docs/P2_PLAN.md의 N-번호.
-export const BUILD_ID = 'p2-a3';
+export const BUILD_ID = 'p2-b1';
 
 export const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -39,6 +39,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   pierceDmg1: 75, pierceDmg2: 70, pierceDmg3: 65, pierceDmg4: 60,
   pierceRadius: 0.20, pierceSpeed: 22, pierceRange: 10, pierceInterval: 0.45,
 
+  // 파편과 예비 발판 [T] (P2_PLAN 5.2). 던진 발판은 비행이 끝난 자리에서 한 번 깨져 파편을 낸다
+  shardsPerTile: 9,        // N-90 발판 1장이 끝날 때 생기는 파편(명중·빗나감·사거리 끝 모두 같다)
+  craftCost: 27,           // N-91 예비 발판 1장 제작비
+  reserveCap: 3,           // N-92 예비 발판 상한(손 1장과 별도)
+  absorbRadius: 1.25,      // N-93 자동 흡수 반경(플레이어 중심 ~ 더미가 놓인 칸의 중심)
+  shardBundles: 3, shardSpread: 0.45,   // N-94 묶음 수와 흩어지는 폭(끝난 지점, 진행 방향의 좌우)
+
   // 적 [T] (P2_PLAN 4.3). 일반 = N-50~53
   enemySpeedPct: 70,       // N-50 플레이어 대비 % (3.15칸/초)
   enemyRadius: 0.35,       // N-51 칸
@@ -70,7 +77,7 @@ export const DEFAULT_CONFIG = Object.freeze({
 // 프리셋: 재시작 시에만 적용된다. 입력 C1, 카메라 추적, 추락 후 복귀는 P1에서 확정되어 선택지가 없다(V5-07).
 export const DEFAULT_PRESET = Object.freeze({
   mode: 'slice',       // 'slice' 90초 런 | 'practice' 적 없는 연습
-  startSkill: 'spin',  // 시작할 때 일반과 함께 가지는 공격 방식: 'spin' 회전 | 'pierce' 관통
+  spin: false,         // 시험 전용: 회전도 가진 상태로 시작한다. 사용자 빌드의 설정 화면·주소 인자·키·휠로는 켤 수 없다(V5-20, V5-21)
   holeSlow: false,     // 선택 실험(P2-C까지 유지)
   terrain: false,      // 자체 QA 전용: 구멍이 미리 있는 초기 상태
   startCx: null, startCy: null, // null이면 N-05

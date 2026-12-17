@@ -24,7 +24,8 @@ function trackTransitions(s) {
     for (const t of s.tiles) {
       const before = prev[t.id];
       if (before !== t.state) {
-        const legal = (before === 'FLOOR' && t.state === 'HELD') || (before === 'HELD' && (t.state === 'FLOOR' || t.state === 'IN_FLIGHT')) || (before === 'IN_FLIGHT' && t.state === 'SPENT');
+        const legal = (before === 'FLOOR' && t.state === 'HELD') || (before === 'HELD' && (t.state === 'FLOOR' || t.state === 'IN_FLIGHT')) || (before === 'IN_FLIGHT' && t.state === 'SPENT') ||
+          (before === undefined && t.state === 'RESERVE') || (before === 'RESERVE' && (t.state === 'HELD' || t.state === 'FLOOR'));   // 제작, Q 장전, F 설치
         assert.ok(legal, 'illegal transition ' + before + '→' + t.state + ' at tick ' + s.tick);
         prev[t.id] = t.state;
       }
@@ -36,7 +37,7 @@ for (const startSkill of ['spin', 'pierce']) {
   for (const variant of [0, 1]) {
     test('T10 무작위 연타·동시 입력 1만 틱: 불변식·전이 규칙 유지 (시작 ' + startSkill + ', ' + variant + ')', () => {
       const rng = makeRng(1234 + startSkill.length + variant * 7);
-      let s = createState(makeConfig(), makePreset({ startSkill, mode: 'slice', holeSlow: rng() < 0.5 }));
+      let s = createState(makeConfig(), makePreset({ spin: startSkill === 'spin', mode: 'slice', holeSlow: rng() < 0.5 }));
       let check = trackTransitions(s);
       let restarts = 0, mv = [0, 0], cur = [10, 10];
       for (let i = 0; i < 10000; i++) {
@@ -45,14 +46,15 @@ for (const startSkill of ['spin', 'pierce']) {
         const burst = rng() < 0.2;
         // 공격 슬롯 숫자(없는 칸·잠긴 칸 포함)와 휠도 아무렇게나 섞는다
         step(s, inp({ mx: mv[0], my: mv[1], cx: cur[0], cy: cur[1], e: burst && rng() < 0.6, lmb: burst && rng() < 0.7, rmb: burst && rng() < 0.5, uiBlock: rng() < 0.02,
-          slot: rng() < 0.05 ? 1 + Math.floor(rng() * 5) : 0, wheel: rng() < 0.05 ? (rng() < 0.5 ? 1 : -1) : 0 }));
+          slot: rng() < 0.05 ? 1 + Math.floor(rng() * 5) : 0, wheel: rng() < 0.05 ? (rng() < 0.5 ? 1 : -1) : 0,
+          q: burst && rng() < 0.3, f: burst && rng() < 0.3 }));   // 예비 장전(Q)과 예비 설치(F)도 섞는다
         if (rng() < 0.002) cancelPending(s);
         check();
         const v = checkInvariants(s);
         assert.deepEqual(v, [], 'tick ' + s.tick + ': ' + v.join('; '));
         if (s.over) {
           restarts++;
-          s = createState(makeConfig({ seed: 20261215 + restarts }), makePreset({ startSkill, mode: 'slice' }));
+          s = createState(makeConfig({ seed: 20261215 + restarts }), makePreset({ spin: startSkill === 'spin', mode: 'slice' }));
           check = trackTransitions(s);
         }
       }
@@ -86,7 +88,7 @@ test('결정론: 같은 입력열이면 같은 결과', () => {
 for (const startSkill of ['spin', 'pierce']) {
   test('P1-T18 기본 봇 90초 런 x 시드 5개 (시작 ' + startSkill + '): 예외·멈춤·불변식 위반 없음', () => {
     for (let k = 0; k < 5; k++) {
-      const s = createState(makeConfig({ seed: 20261215 + k }), makePreset({ startSkill, terrain: k === 4, holeSlow: k === 3 }));
+      const s = createState(makeConfig({ seed: 20261215 + k }), makePreset({ spin: startSkill === 'spin', terrain: k === 4, holeSlow: k === 3 }));
       let i = 0;
       for (; i < 60 * 95 && !s.over; i++) {
         step(s, basicBot(s, i));
@@ -129,7 +131,7 @@ test('연결 구역은 변으로만 센다(대각선 점 접촉은 연결이 아
   const s = mk(); 
   for (let cy = 0; cy < 20; cy++) for (let cx = 0; cx < 20; cx++) {
     if ((cx === 5 && cy === 5) || (cx === 6 && cy === 6)) continue;
-    const g = s.grid; const id = g.tile[cy * 20 + cx]; g.tile[cy * 20 + cx] = -1; s.tiles[id].state = 'SPENT';
+    const g = s.grid; const id = g.tile[cy * 20 + cx]; g.tile[cy * 20 + cx] = -1; s.tiles[id].state = 'SPENT'; s.carved = (s.carved || 0) + 1;
   }
   s.player.lastSafeCx = 5; s.player.lastSafeCy = 5;
   assert.equal(reachableRegionSize(s), 1);
@@ -139,7 +141,7 @@ for (const [startSkill, style] of [['spin', 'normal'], ['spin', 'skill'], ['spin
   test('이동 사격 봇 90초 x 시드 4개: 불변식·전이 규칙 유지, 끝까지 진행 (시작 ' + startSkill + ', 봇 ' + style + ')', () => {
     let completed = 0;
     for (let k = 0; k < 4; k++) {
-      const s = createState(makeConfig({ seed: 777 + k * 13 }), makePreset({ startSkill, terrain: k === 3 }));
+      const s = createState(makeConfig({ seed: 777 + k * 13 }), makePreset({ spin: startSkill === 'spin', terrain: k === 3 }));
       const bot = makeKiteBot(style), check = trackTransitions(s);
       for (let i = 0; i < 60 * 95 && !s.over; i++) {
         step(s, bot(s, i));

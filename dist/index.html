@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LAST FLOOR (p2-a3)</title>
+<title>LAST FLOOR (p2-b1)</title>
 <style>
   html, body { margin: 0; height: 100%; background: #05070b; color: #e8eef5; overflow: hidden;
     font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", "WenQuanYi Zen Hei", sans-serif; }
@@ -52,14 +52,11 @@
 <div id="menu" class="overlay">
   <div class="card">
     <h1>LAST FLOOR <span class="tag" id="buildTag"></span></h1>
-    <p class="sub">서 있는 바닥을 뜯어 던지고, 달라진 바닥 위에서 살아남습니다. P2-A 시험 빌드: 타격감, 공격 3종, 적 3종.</p>
+    <p class="sub">서 있는 바닥을 뜯어 던지고, 달라진 바닥 위에서 살아남습니다. P2-B 시험 빌드: 던진 발판의 파편을 주워 예비 발판을 만듭니다. 공격은 일반(1번)과 관통(4번).</p>
 
     <div class="row"><label>모드</label>
       <div class="seg" data-key="mode"><button data-val="slice">90초 런</button><button data-val="practice">연습 (적 없음)</button></div>
       <div class="help" data-help="mode"></div></div>
-    <div class="row"><label>시작 공격</label>
-      <div class="seg" data-key="startSkill"><button data-val="spin">일반 + 회전</button><button data-val="pierce">일반 + 관통</button></div>
-      <div class="help" data-help="startSkill"></div></div>
     <div class="row"><label>시작 위치</label>
       <div class="seg" data-key="start"><button data-val="fixed">중앙 고정</button><button data-val="pick">직접 선택</button></div>
       <div class="help" data-help="start"></div></div>
@@ -69,14 +66,14 @@
 
     <div class="actions">
       <button id="btnStart" class="primary">시작 (Enter)</button>
-      <span class="keys">WASD/방향키 이동 · 마우스 조준 · 좌클릭 채취/발사 · E 정밀 채취 · 우클릭 설치 · 1·2·4/휠 공격 방식 · ESC 정지 · M 음소거 · F1 측정 표시</span>
+      <span class="keys">WASD/방향키 이동 · 마우스 조준 · 좌클릭 채취/발사 · E 정밀 채취 · 우클릭 설치 · Q 예비 장전 · F 예비 설치 · 1·4/휠 공격 방식 · ESC 정지 · M 음소거 · F1 측정 표시</span>
     </div>
 
     <div class="guide">
-      <b>권장 순서 (5분 안팎)</b><br>
-      ① <b>연습</b>에서 20~30초: 2번(회전)을 고르고 발판을 들어 원 모양 안내와 휘두르는 모습을 확인. ② <b>일반 + 회전</b>, <b>구멍 위 적 감속 켬</b>으로 90초 런 한두 번.<br>
-      봐 주실 것: 가까이 온 적을 원하는 대로 맞히기 쉬운지 · 회전을 쓰고 싶은 상황이 생기는지 · 소리 없이 화면만으로도 맞은 것과 잡은 것이 구분되는지(피해 숫자는 정지 화면에서 끌 수 있습니다).<br>
-      입력(좌클릭 자동 채취), 카메라(추적), 추락(피해 후 복귀)은 P1에서 정한 대로 고정입니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
+      <b>권장 순서 (5~10분)</b><br>
+      ① <b>연습</b>에서 1분쯤: 던진 발판은 날아가기를 마친 자리에서 한 번 깨져 파편 9개를 남깁니다(구멍이나 맵 밖에 떨어진 것은 사라집니다). 가까이 가면 저절로 주워지고, 27개가 모이면 예비 발판 1장이 됩니다(최대 3장). <b>Q</b>로 손에 들어 던지거나, <b>F</b>로 커서가 가리킨 구멍에 바로 놓아 보세요. ② <b>90초 런</b> 두세 번.<br>
+      봐 주실 것: 파편을 주우러 되돌아가는 일이 재미있는지 귀찮은지 · 급할 때 Q로 든 예비 발판이 도움이 되는지 · 싸우는 중에도 왼쪽 위의 예비 발판 수와 파편 진행이 읽히는지.<br>
+      입력, 카메라, 추락은 P1에서 정한 대로 고정입니다. 런이 끝나면 나오는 요약을 복사해 보내 주세요.
     </div>
   </div>
 </div>
@@ -114,7 +111,7 @@
 'use strict';
 // ---- config.js ----
 // LAST FLOOR — 모든 수치는 여기 한 곳에 둔다. ID는 docs/P1_PLAN.md §6.1과 docs/P2_PLAN.md의 N-번호.
-const BUILD_ID = 'p2-a3';
+const BUILD_ID = 'p2-b1';
 
 const DEFAULT_CONFIG = Object.freeze({
   tickHz: 60,              // N-01 고정
@@ -154,6 +151,13 @@ const DEFAULT_CONFIG = Object.freeze({
   pierceDmg1: 75, pierceDmg2: 70, pierceDmg3: 65, pierceDmg4: 60,
   pierceRadius: 0.20, pierceSpeed: 22, pierceRange: 10, pierceInterval: 0.45,
 
+  // 파편과 예비 발판 [T] (P2_PLAN 5.2). 던진 발판은 비행이 끝난 자리에서 한 번 깨져 파편을 낸다
+  shardsPerTile: 9,        // N-90 발판 1장이 끝날 때 생기는 파편(명중·빗나감·사거리 끝 모두 같다)
+  craftCost: 27,           // N-91 예비 발판 1장 제작비
+  reserveCap: 3,           // N-92 예비 발판 상한(손 1장과 별도)
+  absorbRadius: 1.25,      // N-93 자동 흡수 반경(플레이어 중심 ~ 더미가 놓인 칸의 중심)
+  shardBundles: 3, shardSpread: 0.45,   // N-94 묶음 수와 흩어지는 폭(끝난 지점, 진행 방향의 좌우)
+
   // 적 [T] (P2_PLAN 4.3). 일반 = N-50~53
   enemySpeedPct: 70,       // N-50 플레이어 대비 % (3.15칸/초)
   enemyRadius: 0.35,       // N-51 칸
@@ -185,7 +189,7 @@ const DEFAULT_CONFIG = Object.freeze({
 // 프리셋: 재시작 시에만 적용된다. 입력 C1, 카메라 추적, 추락 후 복귀는 P1에서 확정되어 선택지가 없다(V5-07).
 const DEFAULT_PRESET = Object.freeze({
   mode: 'slice',       // 'slice' 90초 런 | 'practice' 적 없는 연습
-  startSkill: 'spin',  // 시작할 때 일반과 함께 가지는 공격 방식: 'spin' 회전 | 'pierce' 관통
+  spin: false,         // 시험 전용: 회전도 가진 상태로 시작한다. 사용자 빌드의 설정 화면·주소 인자·키·휠로는 켤 수 없다(V5-20, V5-21)
   holeSlow: false,     // 선택 실험(P2-C까지 유지)
   terrain: false,      // 자체 QA 전용: 구멍이 미리 있는 초기 상태
   startCx: null, startCy: null, // null이면 N-05
@@ -473,6 +477,9 @@ function emptyStats() {
     // 회전이 끝난 이유(hits 네 번째 명중, time 한 바퀴 끝, fall 회전 중 추락). p2-a3부터 맵 밖으로 나가도 끝나지 않는다
     spinEnds: { hits: 0, time: 0, fall: 0 },
     spawnedByType: { normal: 0, fast: 0, heavy: 0 }, killsByType: { normal: 0, fast: 0, heavy: 0 },
+    // P2-B 파편 장부와 예비 발판 기록(P2_PLAN 5.3). made = lostHole + lostOut + lostHarvest + craftSpent + 지갑 + 바닥 더미
+    shards: { broken: 0, made: 0, lostHole: 0, lostOut: 0, lostHarvest: 0, harvestLossCells: [], picked: 0, craftSpent: 0, crafted: 0, firstCraftAt: -1,
+      capBlocks: 0, capBlockedShards: 0, loads: 0, loadFails: {}, fPlaces: 0, fPlaceFails: {}, usedFire: 0, usedPlace: 0 },
   };
 }
 
@@ -502,11 +509,14 @@ function createState(cfg, preset) {
     hand: {
       state: 'empty',            // 'empty' | 'harvesting' | 'held'
       tileId: -1, cx: -1, cy: -1, t0: 0, auto: false,
-      fireBufferAt: -99,
+      fireBufferAt: -99, fromReserve: false,
     },
-    // 공격 방식: 일반은 항상 있고, 시작할 때 회전과 관통 중 하나를 더 가진다(P2_PLAN 4.2)
+    // 공격 방식: 일반(1번)과 관통(4번)을 처음부터 가진다. 회전(2번)은 P3 재검토 항목이라 시험 전용 설정으로만 켜진다(V5-21)
     mode: 'normal',
-    owned: { normal: true, spin: preset.startSkill === 'spin', pierce: preset.startSkill === 'pierce' },
+    owned: { normal: true, spin: preset.spin === true, pierce: true },
+    // 예비 발판(발판 ID, 먼저 만든 것부터 쓴다)과 파편. piles = 칸별 바닥 더미, capMark = 상한에 막힌 더미 표시(중복 집계 방지)
+    reserve: [], wallet: 0,
+    piles: new Uint16Array(cfg.mapW * cfg.mapH), capMark: new Uint8Array(cfg.mapW * cfg.mapH),
     fireReadyAt: 0, lastLaunchAt: -1,
     cursorX: scx + 1.5, cursorY: scy + 0.5,
     candidate: null, placePreview: null,
@@ -523,7 +533,8 @@ function createState(cfg, preset) {
 // ---- sim/step.js ----
 // 한 틱 진행. DOM·Canvas에 접근하지 않는다. 같은 입력열이면 항상 같은 결과.
 // 입력: { mx, my (-1|0|1), cx, cy (커서 월드 좌표), e, lmb, rmb (이번 틱에 눌림), uiBlock,
-//         slot (이번 틱에 누른 공격 슬롯 번호 1~5, 없으면 0), wheel (휠: +1 다음, -1 이전, 없으면 0) }
+//         slot (이번 틱에 누른 공격 슬롯 번호 1~5, 없으면 0), wheel (휠: +1 다음, -1 이전, 없으면 0),
+//         q (예비 발판 장전), f (예비 발판 직접 설치) }
 
 
 const EPS = 1e-9;
@@ -542,7 +553,7 @@ function cancelPending(state) {
 
 function resetHand(h) {
   h.state = 'empty'; h.tileId = -1; h.cx = -1; h.cy = -1; h.auto = false;
-  h.fireBufferAt = -99;
+  h.fireBufferAt = -99; h.fromReserve = false;
 }
 
 // ---------- 공격 방식 전환 (즉시. 채취 중이든 들고 있든 된다. 날아가는 발판에는 영향 없음) ----------
@@ -550,7 +561,8 @@ function switchMode(state, inp) {
   let next = state.mode;
   if (inp.slot >= 1 && inp.slot <= 5) {
     const m = SLOT_MODES[inp.slot];
-    if (!m) { emit(state, 'hint', { reason: 'slotNone' }); return; }
+    // 회전(2번)은 P2에서 얻을 방법이 없으므로 3·5번과 같은 빈 칸이다(V5-21)
+    if (!m || (m === 'spin' && !state.owned.spin)) { emit(state, 'hint', { reason: 'slotNone' }); return; }
     if (!state.owned[m]) { emit(state, 'hint', { reason: 'slotLocked' }); return; }
     next = m;
   } else if (inp.wheel) {
@@ -696,6 +708,13 @@ function completeHarvest(state) {
     return;
   }
   g.tile[i] = HOLE; g.holeSince[i] = state.time;
+  if (state.piles[i] > 0) {
+    // 더미가 놓인 칸을 뜯으면 더미도 사라진다(채취 손실)
+    const sh = state.stats.shards, n = state.piles[i];
+    sh.lostHarvest += n; sh.harvestLossCells.push({ cx, cy, n });
+    state.piles[i] = 0; state.capMark[i] = 0;
+    emit(state, 'pileLost', { cx, cy, n });
+  }
   tile.state = 'HELD'; tile.lastTick = state.tick;
   tile.originCx = cx; tile.originCy = cy; tile.harvestedAt = state.time;
   h.state = 'held';
@@ -725,6 +744,7 @@ function tryPlace(state) {
   g.tile[i] = tile.id; g.holeSince[i] = -1;
   tile.state = 'FLOOR'; tile.cx = cx; tile.cy = cy; tile.lastTick = state.tick;
   state.stats.places++;
+  if (h.fromReserve) state.stats.shards.usedPlace++;
   if (cx === tile.originCx && cy === tile.originCy && state.time - tile.harvestedAt <= 1.5) state.stats.undoneHarvests++;
   resetHand(h);
   emit(state, 'place', { cx, cy });
@@ -757,6 +777,7 @@ function fire(state) {
     pr.dx = -dy; pr.dy = dx;        // 나아가는 방향(시계 방향 접선). 표시와 타격 방향에 쓴다
   }
   state.projectiles.push(pr);
+  if (h.fromReserve) state.stats.shards.usedFire++;
   resetHand(h);
   state.fireReadyAt = state.time + spec.interval;   // 대기 타이머는 하나. 방금 쏜 방식의 대기 시간이 적용된다
   state.stats.shots++; state.stats.byMode[mode].shots++;
@@ -797,14 +818,115 @@ function tryHarvestManual(state) {
   startHarvest(state, cx, cy, false);
 }
 
+// ---------- 예비 발판 (P2_PLAN 5.2) ----------
+// Q: 빈손이고 채취 중이 아닐 때 예비 1장이 손으로 온다. 그 틱에는 쏘거나 설치할 수 없다(발판 한 틱 1회 전이).
+function tryLoadReserve(state) {
+  const h = state.hand, sh = state.stats.shards;
+  const reason = h.state === 'held' ? 'alreadyHeld' : (h.state === 'harvesting' ? 'harvesting' : (state.reserve.length === 0 ? 'noReserve' : ''));
+  if (reason !== '') { bump(sh.loadFails, reason); emit(state, 'hint', { reason: reason === 'alreadyHeld' ? 'alreadyHeld' : 'load_' + reason }); return; }
+  const tile = state.tiles[state.reserve.shift()];
+  tile.state = 'HELD'; tile.lastTick = state.tick;
+  h.state = 'held'; h.tileId = tile.id; h.cx = -1; h.cy = -1; h.auto = false; h.fireBufferAt = -99; h.fromReserve = true;
+  state.capMark.fill(0);
+  sh.loads++;
+  emit(state, 'reserveLoad', {});
+}
+// F: 커서가 가리킨 구멍에 예비 1장을 바로 놓는다. 조건은 우클릭 설치와 같다. 손에 든 발판과 무관하다.
+function tryPlaceReserve(state) {
+  const g = state.grid, sh = state.stats.shards;
+  const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+  const pv = state.placePreview;
+  const reason = state.reserve.length === 0 ? 'noReserve' : placeBlockReason(state, cx, cy, shownTol(state, pv && pv.ok ? pv : null, cx, cy));
+  if (reason !== '') { bump(sh.fPlaceFails, reason); emit(state, 'placeFail', { cx, cy, reason, reserve: true }); return; }
+  const tile = state.tiles[state.reserve.shift()], i = cy * g.w + cx;
+  g.tile[i] = tile.id; g.holeSince[i] = -1;
+  tile.state = 'FLOOR'; tile.cx = cx; tile.cy = cy; tile.lastTick = state.tick;
+  state.capMark.fill(0);
+  sh.fPlaces++; sh.usedPlace++;
+  emit(state, 'place', { cx, cy, reserve: true });
+}
+
+// ---------- 파편 (P2_PLAN 5.2, 5.3) ----------
+// 발판의 비행이 끝난 자리에서 한 번 깨진다. 끝난 지점과 그 좌우(진행 방향의 수직)에 묶음으로 떨어지고,
+// 정상 바닥이면 그 칸의 더미에 더해지며 구멍·맵 밖·비활성 칸이면 사라진다. 무작위는 없다.
+function breakTile(state, pr) {
+  const cfg = state.cfg, g = state.grid, sh = state.stats.shards;
+  const nb = cfg.shardBundles, base = Math.floor(cfg.shardsPerTile / nb), extra = cfg.shardsPerTile - base * nb;
+  const spots = [];
+  for (let k = 0; k < nb; k++) {
+    const n = base + (k < extra ? 1 : 0);
+    if (n <= 0) continue;
+    // k = 0 끝난 지점, 1 왼쪽, 2 오른쪽, 3 왼쪽 두 칸째 …
+    const side = k === 0 ? 0 : (k % 2 ? -1 : 1) * Math.ceil(k / 2) * cfg.shardSpread;
+    const x = pr.x - pr.dy * side, y = pr.y + pr.dx * side, cx = cellOf(x), cy = cellOf(y);
+    let fate = 'pile';
+    if (!inBounds(g, cx, cy) || g.inactive[cy * g.w + cx]) { fate = 'out'; sh.lostOut += n; }
+    else if (g.tile[cy * g.w + cx] === HOLE) { fate = 'hole'; sh.lostHole += n; }
+    else state.piles[cy * g.w + cx] += n;
+    sh.made += n;
+    spots.push({ x, y, cx, cy, n, fate });
+  }
+  sh.broken++;
+  emit(state, 'break', { x: pr.x, y: pr.y, dx: pr.dx, dy: pr.dy, mode: pr.mode, hit: pr.hitIds.length > 0, spots });
+}
+// 지갑이 받을 수 있는 양: 예비에 남은 자리만큼 만들고도 제작비에 1개 모자란 데까지(예비가 가득이면 26개).
+function walletRoom(state) {
+  const cfg = state.cfg;
+  return (cfg.reserveCap - state.reserve.length + 1) * cfg.craftCost - 1 - state.wallet;
+}
+// 흡수: 플레이어 중심이 정상 바닥 칸 위에 있을 때만. 반경 안의 더미를 가까운 것부터(같으면 행·열 순서) 그 틱에 가져온다.
+// 그다음 제작: 지갑이 제작비 이상이고 예비에 자리가 있으면 한 틱에 1장.
+function updateShards(state) {
+  const p = state.player, g = state.grid, cfg = state.cfg, sh = state.stats.shards;
+  if (p.status === 'alive' && !p.danger && isFloor(g, cellOf(p.x), cellOf(p.y))) {
+    const R = cfg.absorbRadius, near = [];
+    const x0 = Math.max(0, cellOf(p.x - R)), x1 = Math.min(g.w - 1, cellOf(p.x + R));
+    const y0 = Math.max(0, cellOf(p.y - R)), y1 = Math.min(g.h - 1, cellOf(p.y + R));
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        if (state.piles[cy * g.w + cx] === 0) continue;
+        const d = Math.hypot(cx + 0.5 - p.x, cy + 0.5 - p.y);
+        if (d <= R + EPS) near.push({ cx, cy, d });
+      }
+    }
+    near.sort((a, b) => a.d - b.d || a.cy - b.cy || a.cx - b.cx);
+    for (const c of near) {
+      const i = c.cy * g.w + c.cx, take = Math.min(state.piles[i], Math.max(0, walletRoom(state)));
+      if (take > 0) {
+        state.piles[i] -= take; state.wallet += take; sh.picked += take;
+        emit(state, 'absorb', { cx: c.cx, cy: c.cy, n: take });
+      }
+      if (state.piles[i] === 0) state.capMark[i] = 0;
+      else if (!state.capMark[i]) {
+        // 상한에 막혀 남은 더미. 막힌 상태가 되는 순간에 한 번만 센다(사건 수와 파편 수를 따로. 점검 항목 Q-B1)
+        state.capMark[i] = 1; sh.capBlocks++; sh.capBlockedShards += state.piles[i];
+        emit(state, 'capBlocked', { cx: c.cx, cy: c.cy, n: state.piles[i] });
+      }
+    }
+  }
+  if (state.wallet >= cfg.craftCost && state.reserve.length < cfg.reserveCap && cfg.craftCost > 0) {
+    const id = state.tiles.length;
+    state.tiles.push({ id, state: 'RESERVE', cx: -1, cy: -1, lastTick: state.tick, originCx: -1, originCy: -1, harvestedAt: -99 });
+    state.reserve.push(id);
+    state.wallet -= cfg.craftCost; sh.craftSpent += cfg.craftCost; sh.crafted++;
+    if (sh.firstCraftAt < 0) sh.firstCraftAt = state.time;
+    emit(state, 'craft', { reserve: state.reserve.length });
+  }
+}
+
 function handleActions(state, inp) {
   const h = state.hand, cfg = state.cfg;
   const blocked = !!inp.uiBlock;
   const pressE = !blocked && !!inp.e, pressL = !blocked && !!inp.lmb, pressR = !blocked && !!inp.rmb;
+  const pressQ = !blocked && !!inp.q, pressF = !blocked && !!inp.f;
   // 0. 채취 완료 (FLOOR→HELD). 같은 틱에는 발사·설치하지 않는다.
   if (h.state === 'harvesting' && state.time - h.t0 >= cfg.harvestTime - EPS) completeHarvest(state);
   // 1. 설치
   if (pressR) tryPlace(state);
+  // 1b. 예비 설치(F). 우클릭과 같은 틱이면 우클릭만 처리한다(한 틱에 설치 1건)
+  else if (pressF) tryPlaceReserve(state);
+  // 1c. 예비 장전(Q). 좌클릭보다 먼저 처리한다(같은 틱의 좌클릭은 선입력으로 남아 다음 틱에 발사된다)
+  if (pressQ) tryLoadReserve(state);
   // 2. 공격
   if (pressL) {
     if (h.state === 'held') {
@@ -936,6 +1058,7 @@ function updateProjectiles(state, dt) {
         else emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode });
       }
     }
+    breakTile(state, pr);
     tile.state = 'SPENT'; tile.lastTick = state.tick;
     list.splice(k, 1);
   }
@@ -1051,7 +1174,9 @@ function updateCandidate(state) {
   if (h.state === 'empty') {
     const c = smartCandidate(state, state.cursorX, state.cursorY);
     if (c) state.candidate = { cx: c.cx, cy: c.cy, auto: true };
-  } else if (h.state === 'held') {
+  }
+  // 설치 미리보기: 손의 발판(우클릭)과 예비 발판(F)이 같은 판정을 쓴다. 예비가 있으면 빈손이어도 표시한다
+  if (h.state === 'held' || state.reserve.length > 0) {
     const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
     if (inBounds(state.grid, cx, cy) && state.grid.tile[cy * state.grid.w + cx] === HOLE) {
       const reason = placeBlockReason(state, cx, cy);
@@ -1063,7 +1188,7 @@ function updateCandidate(state) {
 // 고갈 상태 기록(P1에서는 패배 처리하지 않는다).
 function isExhausted(state) {
   const h = state.hand, p = state.player, g = state.grid;
-  if (h.state !== 'empty' || state.projectiles.length > 0) return false;
+  if (h.state !== 'empty' || state.projectiles.length > 0 || state.reserve.length > 0) return false;
   const x0 = Math.max(0, cellOf(p.x) - 3), x1 = Math.min(g.w - 1, cellOf(p.x) + 3);
   const y0 = Math.max(0, cellOf(p.y) - 3), y1 = Math.min(g.h - 1, cellOf(p.y) + 3);
   const lx = p.lastSafeCx, ly = p.lastSafeCy;
@@ -1103,6 +1228,7 @@ function step(state, inp) {
   }
   if (!state.over && p.status === 'alive') handleActions(state, inp);
   updateProjectiles(state, dt);
+  if (!state.over) updateShards(state);
   if (!state.over && state.preset.mode === 'slice') updateSpawns(state);
   if (!state.over) updateEnemies(state, dt);
   updateCandidate(state);
@@ -1121,13 +1247,32 @@ function step(state, inp) {
 function checkInvariants(state) {
   const v = [];
   const g = state.grid, cfg = state.cfg, p = state.player;
-  const count = { FLOOR: 0, HELD: 0, IN_FLIGHT: 0, SPENT: 0 };
+  const count = { FLOOR: 0, HELD: 0, IN_FLIGHT: 0, RESERVE: 0, SPENT: 0 };
   for (const t of state.tiles) {
     if (!(t.state in count)) { v.push('unknown tile state ' + t.state); continue; }
     count[t.state]++;
   }
-  const total = count.FLOOR + count.HELD + count.IN_FLIGHT + count.SPENT;
-  if (total !== state.initialTiles) v.push('conservation ' + total + ' != ' + state.initialTiles);
+  // 발판 보존식(불변식 5): FLOOR + HELD + IN_FLIGHT + RESERVE + SPENT = 처음 발판 수 + 파편으로 제작한 수 (카드 지급은 P2-D)
+  const sh = state.stats.shards;
+  const total = count.FLOOR + count.HELD + count.IN_FLIGHT + count.RESERVE + count.SPENT;
+  if (total !== state.initialTiles + sh.crafted) v.push('conservation ' + total + ' != ' + state.initialTiles + ' + crafted ' + sh.crafted);
+  if (count.RESERVE !== state.reserve.length) v.push('RESERVE count ' + count.RESERVE + ' != reserve ' + state.reserve.length);
+  if (state.reserve.length > cfg.reserveCap) v.push('reserve cap exceeded');
+  if (new Set(state.reserve).size !== state.reserve.length || state.reserve.some((id) => !state.tiles[id] || state.tiles[id].state !== 'RESERVE')) v.push('reserve list broken');
+  // 파편 장부: 생긴 수 = 사라진 수 + 제작에 쓴 수 + 지갑 + 바닥 더미. 발판 1장은 끝날 때 한 번만 파편을 낸다
+  let ground = 0;
+  for (let i = 0; i < state.piles.length; i++) {
+    if (state.piles[i] === 0) continue;
+    ground += state.piles[i];
+    if (g.tile[i] === HOLE) v.push('shard pile on a hole ' + i);
+  }
+  const lost = sh.lostHole + sh.lostOut + sh.lostHarvest;
+  if (sh.made !== lost + sh.craftSpent + state.wallet + ground) v.push('shard ledger ' + sh.made + ' != ' + lost + ' + ' + sh.craftSpent + ' + ' + state.wallet + ' + ' + ground);
+  if (count.SPENT !== sh.broken + (state.carved || 0)) v.push('SPENT ' + count.SPENT + ' != broken tiles ' + sh.broken);   // carved = 시험 도구가 미리 판 구멍
+  if (sh.made !== cfg.shardsPerTile * sh.broken) v.push('shards made ' + sh.made + ' != ' + cfg.shardsPerTile + ' x ended tiles ' + sh.broken);
+  if (sh.picked !== sh.craftSpent + state.wallet) v.push('shards picked ' + sh.picked + ' != spent + wallet');
+  if (sh.craftSpent !== sh.crafted * cfg.craftCost) v.push('craft cost mismatch');
+  if (state.wallet < 0 || state.wallet > (cfg.reserveCap - state.reserve.length + 1) * cfg.craftCost - 1) v.push('wallet out of range ' + state.wallet);
   let gridFloor = 0;
   const seen = new Set();
   for (let i = 0; i < g.tile.length; i++) {
@@ -1225,6 +1370,28 @@ function fmtCounts(obj) {
   return total + ' (' + keys.map((k) => k + ' ' + obj[k]).join(', ') + ')';
 }
 
+// 파편과 예비 발판 기록(P2_PLAN 5.3, 점검 항목 Q-B1). 바닥 더미 합계도 함께 돌려준다.
+function groundShards(state) {
+  let n = 0;
+  for (let i = 0; i < state.piles.length; i++) n += state.piles[i];
+  return n;
+}
+function shardLines(state) {
+  const sh = state.stats.shards, cfg = state.cfg, ground = groundShards(state);
+  const landLoss = sh.lostHole + sh.lostOut, landed = sh.made - landLoss;
+  const pct = (a, b) => (b > 0 ? Math.round(100 * a / b) + '%' : '-');
+  const cells = sh.harvestLossCells.slice(0, 6).map((c) => '(' + c.cx + ',' + c.cy + ')').join(' ') + (sh.harvestLossCells.length > 6 ? ' …' : '');
+  return [
+    '파편: 생성 ' + sh.made + ' (끝난 발판 ' + sh.broken + '장) / 착지 손실 ' + landLoss + ' (구멍 ' + sh.lostHole + ', 맵 밖 ' + sh.lostOut + ')',
+    '  채취 손실 ' + sh.lostHarvest + (cells ? ' 위치 ' + cells : '') + ' / 수집 ' + sh.picked + ' / 미회수(바닥) ' + ground,
+    '  회수율: 전체 ' + pct(sh.picked, sh.made) + ' · 바닥에 떨어진 것 중 ' + pct(sh.picked, landed) + ' / 지갑 ' + state.wallet + '/' + cfg.craftCost,
+    '예비 발판: 제작 ' + sh.crafted + (sh.firstCraftAt >= 0 ? ' (첫 제작 ' + sh.firstCraftAt.toFixed(1) + '초)' : '') + ' / 보유 ' + state.reserve.length + '/' + cfg.reserveCap +
+      ' / 사용: 공격 ' + sh.usedFire + ' · 설치 ' + sh.usedPlace,
+    '  Q 장전 ' + sh.loads + ' (실패 ' + fmtCounts(sh.loadFails) + ') / F 설치 ' + sh.fPlaces + ' (실패 ' + fmtCounts(sh.fPlaceFails) + ')',
+    '  상한 막힘: ' + sh.capBlocks + '회 · 막힌 파편 ' + sh.capBlockedShards + '개 (예비와 지갑이 가득 차 남긴 더미. 더미마다 한 번만 센다)',
+  ];
+}
+
 function buildSummary(state, buildId) {
   const s = state.stats, cfg = state.cfg, pr = state.preset;
   const t = state.time, mins = t / 60;
@@ -1233,7 +1400,6 @@ function buildSummary(state, buildId) {
   const MODE_KO = { normal: '일반', spin: '회전', pierce: '관통' };
   const modeLine = (m) => {
     const b = s.byMode[m];
-    if (!state.owned[m]) return MODE_KO[m] + ' 없음';
     return MODE_KO[m] + ' 투척 ' + b.shots + (s.shots > 0 ? ' (' + Math.round(100 * b.shots / s.shots) + '%)' : '') + ' · 맞힌 횟수 ' + b.hits +
       ' · 처치 ' + b.kills + ' · 한 장당 처치 ' + (b.shots > 0 ? (b.kills / b.shots).toFixed(2) : '-');
   };
@@ -1245,7 +1411,7 @@ function buildSummary(state, buildId) {
   const selfFalls = s.falls.filter((f) => f.selfRecent).length;
   const lines = [
     'LAST FLOOR ' + buildId + ' 측정 요약',
-    '설정: ' + (pr.mode === 'slice' ? '90초 런' : '연습') + ' / 시작 공격 일반 + ' + MODE_KO[pr.startSkill] +
+    '설정: ' + (pr.mode === 'slice' ? '90초 런' : '연습') + ' / 공격 일반(1) + 관통(4)' + (state.owned.spin ? ' + 회전(시험 전용)' : '') +
       ' / 구멍 감속 ' + (pr.holeSlow ? '켬' : '끔') + (pr.terrain ? ' / 지형 시나리오(자체 QA용) 켬' : ''),
     '결과: ' + reasonText + ' / 생존 ' + t.toFixed(1) + '초' + (pr.mode !== 'slice' || state.completed ? '' : ' (90초 완주 아님)') + ' / 남은 HP ' + Math.round(state.player.hp),
     '처치 ' + s.kills + ' (분당 ' + perMin(s.kills) + ') / 등장 ' + s.spawned +
@@ -1253,16 +1419,17 @@ function buildSummary(state, buildId) {
       ', 중장갑 ' + s.killsByType.heavy + '/' + s.spawnedByType.heavy,
     '발사 ' + s.shots + ' (분당 ' + perMin(s.shots) + ') / 한 마리 이상 맞힌 발사 ' + shotsHit + ' / 빗나감 ' + s.misses +
       ' / 명중률 ' + (shotsHit + s.misses > 0 ? Math.round(100 * shotsHit / (shotsHit + s.misses)) + '%' : '-') + ' / 맞힌 횟수 합계 ' + s.hits,
-    '종료 시 비행 중 ' + fly() + ' (일반 ' + fly('normal') + ' · 회전 ' + fly('spin') + ' · 관통 ' + fly('pierce') + ', 이 가운데 이미 맞힌 것 ' + fly('', true) + ')',
+    '종료 시 비행 중 ' + fly() + ' (일반 ' + fly('normal') + (state.owned.spin ? ' · 회전 ' + fly('spin') : '') + ' · 관통 ' + fly('pierce') + ', 이 가운데 이미 맞힌 것 ' + fly('', true) + ')',
     '  발사 ' + s.shots + ' = 맞힌 발사 ' + shotsHit + ' + 빗나감 ' + s.misses + ' + 비행 중 못 맞힘 ' + fly('', false) + ' (명중률은 비행 중인 발사를 빼고 계산)',
     '발판 한 장당 처치 ' + (s.shots > 0 ? (s.kills / s.shots).toFixed(2) : 'N/A') + ' / 한 발로 2마리 이상 처치 ' + s.multiKillShots + '회 (최대 ' + s.bestMultiKill + '마리) / 방식 전환 ' + s.modeSwitches + '회',
     '방식별: ' + modeLine('normal'),
-    '        ' + modeLine('spin'),
     '        ' + modeLine('pierce'),
-  ].concat(state.owned.spin ? ['회전이 끝난 이유: 네 번째 명중 ' + s.spinEnds.hits + ' · 한 바퀴 ' + s.spinEnds.time + ' · 추락 ' + s.spinEnds.fall + ' · 비행 중 ' + fly('spin') + ' (합계 ' + s.byMode.spin.shots + ' = 회전 투척)'] : [], [
+  ].concat(state.owned.spin ? ['        ' + modeLine('spin'),
+    '회전이 끝난 이유: 네 번째 명중 ' + s.spinEnds.hits + ' · 한 바퀴 ' + s.spinEnds.time + ' · 추락 ' + s.spinEnds.fall + ' · 비행 중 ' + fly('spin') + ' (합계 ' + s.byMode.spin.shots + ' = 회전 투척)'] : [], [
     '채취 ' + (s.harvestManual + s.harvestAuto) + ' (정밀 ' + s.harvestManual + ', 자동 ' + s.harvestAuto + ')' +
       ' / 실패 ' + fmtCounts(s.harvestFails) + ' / 취소 ' + fmtCounts(s.harvestCancels),
     '설치 ' + s.places + ' / 설치 실패 ' + fmtCounts(s.placeFails) + ' / 되돌린 채취 ' + s.undoneHarvests,
+  ], shardLines(state), [
     '공격 사이클(초): 중앙값 ' + (med == null ? '-' : med.toFixed(2)) +
       ' / 최소 ' + (s.cycleTimes.length ? Math.min.apply(null, s.cycleTimes).toFixed(2) : '-') +
       ' / 최대 ' + (s.cycleTimes.length ? Math.max.apply(null, s.cycleTimes).toFixed(2) : '-'),
@@ -1379,7 +1546,7 @@ function hudLayout(vw, vh, cfg) {
     pitch, pad,
   };
   minimap.x = minimap.panel.x + pad; minimap.y = minimap.panel.y + pad;
-  const status = { x: Math.round(20 * u), y: Math.round(20 * u), w: Math.round(380 * u), h: Math.round(128 * u) };
+  const status = { x: Math.round(20 * u), y: Math.round(20 * u), w: Math.round(380 * u), h: Math.round(164 * u) };
   const top = { x: Math.round(vw / 2 - 170 * u), y: Math.round(16 * u), w: Math.round(340 * u), h: Math.round(64 * u) };
   const slotW = Math.round(84 * u), slotGap = Math.round(8 * u), slotsW = slotW * 5 + slotGap * 4;
   const free0 = top.x + top.w, free1 = minimap.panel.x;
@@ -1421,8 +1588,18 @@ const HINT_TEXT = {
   justPicked: '방금 든 발판 · 한 번 더 눌러 설치', slotLocked: '아직 없는 공격 방식', slotNone: '비어 있는 칸',
   nothingHeld: '들고 있는 발판 없음', notHole: '빈 칸에만 설치', noAdjacent: '바닥과 이어진 빈 칸에만 설치',
   bounds: '경기장 밖', forward: '진행 방향이라 채취 취소', gone: '채취 취소', busy: '채취 취소', fall: '채취 취소',
+  noReserve: '예비 발판 없음', load_noReserve: '예비 발판 없음', load_harvesting: '채취 중에는 예비 발판을 들 수 없음',
+  crafted: '예비 발판 +1', pileLost: '칸 위의 파편도 사라짐', capBlocked: '예비 발판이 가득 차 파편을 더 줍지 못함',
 };
-const HELP_LINE = 'WASD 이동 · 좌클릭 채취(강조된 칸) → 좌클릭 발사 · E 정밀 채취 · 우클릭 설치 · 1·2·4 또는 휠 공격 방식 · ESC 정지 · M 음소거';
+const HELP_LINE = 'WASD 이동 · 좌클릭 채취(강조된 칸) → 좌클릭 발사 · E 정밀 채취 · 우클릭 설치 · Q 예비 장전 · F 예비 설치 · 1·4 또는 휠 공격 방식 · ESC 정지 · M 음소거';
+// 파편 더미 안에서 k번째 파편이 놓이는 자리(월드 좌표). 깨진 조각이 내려앉는 자리와 주울 때 떠나는 자리가 같다.
+const PILE_OFF = [[0, 0], [-0.20, -0.15], [0.20, -0.12], [-0.15, 0.20], [0.18, 0.18], [0, -0.28], [-0.30, 0.02], [0.30, 0.03], [0, 0.30]];
+function pileSlot(cx, cy, k) { const o = PILE_OFF[((k % 9) + 9) % 9]; return { x: cx + 0.5 + o[0], y: cy + 0.5 + o[1] }; }
+// 파편 조각(자원): 발판 색의 작은 네모와 밝은 테두리. 처치 조각(적 색의 세모)과 색·모양이 다르다.
+function shardChip(ctx, x, y, s, fill, edge) {
+  ctx.fillStyle = fill; ctx.fillRect(x - s / 2, y - s / 2, s, s);
+  ctx.strokeStyle = edge; ctx.lineWidth = Math.max(1, s * 0.16); ctx.strokeRect(x - s / 2, y - s / 2, s, s);
+}
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 function setFont(ctx, px, bold) { ctx.font = (bold ? '600 ' : '') + Math.max(11, Math.round(px)) + 'px ' + FONT; }
@@ -1541,6 +1718,24 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
     ctx.fillStyle = 'rgba(66,199,122,0.35)'; ctx.fillRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
     ctx.strokeStyle = COLOR.green; ctx.strokeRect(sx + inset, sy + inset, sc - inset * 2, sc - inset * 2);
     ctx.setLineDash([sc * 0.10, sc * 0.08]); ctx.strokeRect(sx + sc * 0.24, sy + sc * 0.24, sc * 0.52, sc * 0.52); ctx.setLineDash([]);
+  }
+
+  // 파편 더미: 칸마다 파편 수만큼(9개까지) 작은 조각을 그리고, 더 많으면 수를 적는다. 아직 날아오는 중인 조각(fx.landing)은 빼고 그린다.
+  // 채취 후보 칸 위의 더미는 주황색으로 바꿔, 그 칸을 뜯으면 함께 사라진다는 것을 알린다.
+  const hide = new Map(), cs = Math.max(5, sc * 0.13);
+  for (const ld of fx.landing) hide.set(ld.i, (hide.get(ld.i) || 0) + ld.n);
+  for (let cy = y0; cy <= y1; cy++) {
+    for (let cx = x0; cx <= x1; cx++) {
+      const i = cy * g.w + cx, n = state.piles[i] - (hide.get(i) || 0);
+      if (n <= 0) continue;
+      const warnPile = !!state.candidate && state.candidate.cx === cx && state.candidate.cy === cy;
+      for (let k = Math.min(9, n) - 1; k >= 0; k--) { const q = pileSlot(cx, cy, k); shardChip(ctx, W(q.x), H(q.y), cs, warnPile ? COLOR.amber : COLOR.tile, warnPile ? '#3a2500' : COLOR.tileEdge); }
+      if (n > 9) {
+        setFont(ctx, sc * 0.20, true); ctx.textAlign = 'right';
+        ctx.lineWidth = Math.max(2, sc * 0.04); ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText('×' + n, W(cx + 0.96), H(cy + 0.95));
+        ctx.fillStyle = '#ffffff'; ctx.fillText('×' + n, W(cx + 0.96), H(cy + 0.95)); ctx.textAlign = 'left';
+      }
+    }
   }
 
   const ppx = lerp(p.px, p.x, alpha), ppy = lerp(p.py, p.y, alpha);
@@ -1754,6 +1949,15 @@ function drawWorld(ctx, state, cam, alpha, fx, now) {
     } else ctx.fillRect(W(q.x) - s / 2, H(q.y) - s / 2, s, s);
   }
   ctx.globalAlpha = 1;
+  // 날아가는 파편 조각(표시 전용): 깨진 자리 → 더미가 놓일 자리(작은 포물선), 더미 → 플레이어(빨려 온다). 구멍이나 맵 밖으로 간 조각은 어두워지고 작아지며 사라진다.
+  for (const ch of fx.chips) {
+    if (ch.age < 0) continue;
+    const t = ch.age / ch.life, e = ch.toPlayer ? t * t : 1 - (1 - t) * (1 - t), lost = ch.fate === 'hole' || ch.fate === 'out';
+    const x = lerp(ch.x0, ch.toPlayer ? ppx : ch.x1, e), y = lerp(ch.y0, ch.toPlayer ? ppy : ch.y1, e) - (ch.toPlayer ? 0 : Math.sin(Math.PI * t) * 0.22);
+    ctx.globalAlpha = lost ? 1 - 0.85 * t : 1;
+    shardChip(ctx, W(x), H(y), cs * (lost ? 1.2 - 0.8 * t : (ch.toPlayer ? 1.1 - 0.4 * t : 1.3 - 0.3 * t)), lost ? '#66788c' : COLOR.tile, lost ? '#93a1b2' : COLOR.tileEdge);
+  }
+  ctx.globalAlpha = 1;
   // 글자: 피해 숫자(명중 흰색, 처치 주황색. 적 머리 위로 떠오른다)와 한 발로 여러 마리를 잡았을 때의 "×2", "×3"(금색, 더 크고 더 위)
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const tx of fx.texts) {
@@ -1795,11 +1999,27 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
   ctx.fillRect(st.x + 120 * u, st.y + 52 * u, 20 * u, 20 * u);
   ctx.strokeStyle = held ? COLOR.tileEdge : '#445466'; ctx.strokeRect(st.x + 120 * u + 0.5, st.y + 52 * u + 0.5, 20 * u - 1, 20 * u - 1);
   setFont(ctx, 14 * u, false); ctx.fillStyle = COLOR.dim;
-  const handText = state.hand.state === 'harvesting' ? '채취 중…' : (held ? '좌클릭 발사 · 우클릭 설치' : '');
+  const nRes = state.reserve.length;
+  const handText = state.hand.state === 'harvesting' ? '채취 중…' : (held ? '좌클릭 발사 · 우클릭 설치' : (nRes > 0 ? 'Q 예비 장전 · F 예비 설치' : ''));
   ctx.fillText(handText, st.x + 152 * u, st.y + 68 * u);
   setFont(ctx, 18 * u, true); ctx.fillStyle = COLOR.text;
   const pct = (100 * info.floor / state.initialTiles).toFixed(1);
   ctx.fillText('남은 바닥 ' + info.floor + ' / ' + state.initialTiles + ' (' + pct + '%)', st.x + 14 * u, st.y + 104 * u);
+  // 예비 발판 칸(최대 3)과 파편 진행(다음 한 장까지). 방금 만든 칸은 잠깐 밝게 빛난다. 예비가 가득 차면 막대가 주황색이 된다.
+  const full = nRes >= cfg.reserveCap, ry = st.y + 124 * u;
+  ctx.fillStyle = nRes > 0 ? COLOR.text : COLOR.dim; ctx.fillText('예비', st.x + 14 * u, st.y + 140 * u);
+  for (let k = 0; k < cfg.reserveCap; k++) {
+    const rx = st.x + (62 + 26 * k) * u, has = k < nRes;
+    ctx.fillStyle = has ? COLOR.tile : '#2a3644'; ctx.fillRect(rx, ry, 20 * u, 20 * u);
+    if (has && k === nRes - 1 && info.craftFlash > 0) { ctx.fillStyle = 'rgba(255,255,255,' + info.craftFlash.toFixed(3) + ')'; ctx.fillRect(rx - 3 * u, ry - 3 * u, 26 * u, 26 * u); }
+    ctx.strokeStyle = has ? COLOR.tileEdge : '#445466'; ctx.lineWidth = Math.max(1, u); ctx.strokeRect(rx + 0.5, ry + 0.5, 20 * u - 1, 20 * u - 1);
+  }
+  ctx.fillStyle = COLOR.dim; ctx.fillText('파편', st.x + 154 * u, st.y + 140 * u);
+  const sx0 = st.x + 200 * u, sw = 92 * u;
+  ctx.fillStyle = '#1b232d'; ctx.fillRect(sx0, ry + 3 * u, sw, 14 * u);
+  ctx.fillStyle = full ? COLOR.amber : COLOR.tile; ctx.fillRect(sx0, ry + 3 * u, sw * Math.min(1, state.wallet / cfg.craftCost), 14 * u);
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.strokeRect(sx0 + 0.5, ry + 3 * u + 0.5, sw - 1, 14 * u - 1);
+  ctx.fillStyle = COLOR.text; ctx.textAlign = 'right'; ctx.fillText(state.wallet + ' / ' + cfg.craftCost, st.x + st.w - 14 * u, st.y + 140 * u); ctx.textAlign = 'left';
 
   // 상단 중앙: 시간, 처치
   const tp = layout.top; panel(ctx, tp, u);
@@ -1815,7 +2035,7 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
   }
   ctx.textAlign = 'left';
 
-  // 공격 슬롯 5칸(고정): 1 일반, 2 회전, 4 관통. 아직 없는 방식은 자물쇠와 이름, P2에 없는 3·5번은 번호와 빗금만.
+  // 공격 슬롯 5칸(고정): 1 일반, 4 관통. P2에서 쓰지 않는 2(회전, V5-20)·3·5번은 번호와 빗금만. 아직 없는 방식은 자물쇠와 이름.
   const sl = layout.slots;
   for (let n = 1; n <= 5; n++) {
     const m = SLOT_MODES[n], bx2 = sl.x + (n - 1) * (sl.slotW + sl.slotGap), r = { x: bx2, y: sl.y, w: sl.slotW, h: sl.h };
@@ -1825,7 +2045,7 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
     setFont(ctx, 15 * u, true); ctx.fillStyle = owned ? COLOR.text : '#6c7a8b'; ctx.textAlign = 'left';
     ctx.fillText(String(n), r.x + 7 * u, r.y + 19 * u);
     const icx = r.x + r.w / 2, icy = r.y + 27 * u;
-    if (!m) {                       // 빗금
+    if (!m || (m === 'spin' && !owned)) {   // 빗금
       ctx.save(); ctx.beginPath(); ctx.rect(r.x + 4 * u, r.y + 24 * u, r.w - 8 * u, r.h - 28 * u); ctx.clip();
       ctx.strokeStyle = 'rgba(147,161,178,0.35)'; ctx.lineWidth = Math.max(1, 2 * u);
       ctx.beginPath(); for (let k = -r.h; k < r.w; k += 9 * u) { ctx.moveTo(r.x + k, r.y + r.h); ctx.lineTo(r.x + k + r.h, r.y); } ctx.stroke();
@@ -1888,11 +2108,13 @@ function drawHud(ctx, state, cam, layout, fx, now, info) {
   if (line1) { ctx.fillStyle = COLOR.dim; ctx.fillText(line1, 22 * u, cam.vh - 40 * u); }
   ctx.fillStyle = COLOR.text; ctx.fillText(HELP_LINE, 22 * u, cam.vh - 19 * u);
 
-  // 발판을 처음 들었을 때의 안내(화면 아래, 짧게)
-  if (info.holdHint > 0) {
-    ctx.globalAlpha = Math.min(1, info.holdHint / 0.4);
+  // 발판을 처음 들었을 때와 예비 발판을 처음 만들었을 때의 안내(화면 아래, 짧게. 둘이 겹치면 위아래로 쌓는다)
+  let bn = 0;
+  for (const [left, ht] of [[info.holdHint, '좌클릭 발사  /  우클릭 설치'], [info.reserveHint, '예비 발판 완성  ·  Q 손에 들기  /  F 구멍에 바로 설치']]) {
+    if (!(left > 0)) continue;
+    ctx.globalAlpha = Math.min(1, left / 0.4);
     setFont(ctx, 24 * u, true); ctx.textAlign = 'center';
-    const ht = '좌클릭 발사  /  우클릭 설치', hw = ctx.measureText(ht).width + 36 * u, hy = cam.vh - hh - 64 * u;
+    const hw = ctx.measureText(ht).width + 36 * u, hy = cam.vh - hh - (64 + 50 * bn++) * u;
     ctx.fillStyle = 'rgba(5,8,12,0.85)'; ctx.fillRect(cam.vw / 2 - hw / 2, hy, hw, 42 * u);
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = Math.max(1, u); ctx.strokeRect(cam.vw / 2 - hw / 2 + 0.5, hy + 0.5, hw - 1, 42 * u - 1);
     ctx.fillStyle = '#ffffff'; ctx.fillText(ht, cam.vw / 2, hy + 30 * u);
@@ -2099,6 +2321,8 @@ function measureSfx(name, arg, times) {
 const KEYMAP = {
   moveUp: ['KeyW', 'ArrowUp'], moveDown: ['KeyS', 'ArrowDown'], moveLeft: ['KeyA', 'ArrowLeft'], moveRight: ['KeyD', 'ArrowRight'],
   harvest: ['KeyE'],                                   // 정밀 채취(커서 칸)
+  reserveLoad: ['KeyQ'],                               // 예비 발판을 손에 든다
+  reservePlace: ['KeyF'],                              // 예비 발판을 커서가 가리킨 구멍에 바로 놓는다(F1 측정 표시와는 다른 기능)
   slot1: ['Digit1', 'Numpad1'], slot2: ['Digit2', 'Numpad2'], slot3: ['Digit3', 'Numpad3'], slot4: ['Digit4', 'Numpad4'], slot5: ['Digit5', 'Numpad5'],
   pause: ['Escape', 'KeyP'], mute: ['KeyM'], debug: ['F1'], restart: ['KeyR'], confirm: ['Enter', 'NumpadEnter'],
   fire: ['Mouse0'],                                    // 빈손: 자동 채취 / 보유: 발사
@@ -2110,7 +2334,7 @@ for (const fn in KEYMAP) for (const code of KEYMAP[fn]) FN_OF[code] = fn;
 const MOVE = { moveUp: [0, -1], moveDown: [0, 1], moveLeft: [-1, 0], moveRight: [1, 0] };
 
 function createInput(target, handlers) {
-  const I = { down: {}, e: 0, l: 0, r: 0, slot: 0, wheel: 0, mx: 0, my: 0, hasMouse: false, travel: 0, enabled: false };
+  const I = { down: {}, e: 0, q: 0, f: 0, l: 0, r: 0, slot: 0, wheel: 0, mx: 0, my: 0, hasMouse: false, travel: 0, enabled: false };
   const W = { acc: 0, last: -1e9, ignoreUntil: -1e9 };      // 휠 누적(작은 값용)
   window.addEventListener('keydown', (ev) => {
     const fn = FN_OF[ev.code];
@@ -2121,6 +2345,8 @@ function createInput(target, handlers) {
     if (!I.enabled) return;
     if (fn in MOVE) I.down[ev.code] = MOVE[fn];
     else if (fn === 'harvest') I.e = Math.min(2, I.e + 1);
+    else if (fn === 'reserveLoad') I.q = Math.min(2, I.q + 1);
+    else if (fn === 'reservePlace') I.f = Math.min(2, I.f + 1);
     else if (fn.slice(0, 4) === 'slot') I.slot = Number(fn.slice(4));
   });
   window.addEventListener('keyup', (ev) => { delete I.down[ev.code]; });
@@ -2162,13 +2388,13 @@ function createInput(target, handlers) {
   return I;
 }
 // 눌린 키와 대기 중인 입력을 모두 비운다(일시정지, 포커스 이탈, 재시작).
-function inputClear(I) { I.down = {}; I.e = 0; I.l = 0; I.r = 0; I.slot = 0; I.wheel = 0; }
+function inputClear(I) { I.down = {}; I.e = 0; I.q = 0; I.f = 0; I.l = 0; I.r = 0; I.slot = 0; I.wheel = 0; }
 // 한 틱 분량의 입력을 꺼낸다.
 function inputPoll(I) {
   let mx = 0, my = 0;
   for (const code in I.down) { mx += I.down[code][0]; my += I.down[code][1]; }
-  const out = { mx: Math.sign(mx), my: Math.sign(my), e: I.e > 0, lmb: I.l > 0, rmb: I.r > 0, slot: I.slot, wheel: Math.sign(I.wheel) };
-  if (I.e > 0) I.e--; if (I.l > 0) I.l--; if (I.r > 0) I.r--;
+  const out = { mx: Math.sign(mx), my: Math.sign(my), e: I.e > 0, q: I.q > 0, f: I.f > 0, lmb: I.l > 0, rmb: I.r > 0, slot: I.slot, wheel: Math.sign(I.wheel) };
+  if (I.e > 0) I.e--; if (I.q > 0) I.q--; if (I.f > 0) I.f--; if (I.l > 0) I.l--; if (I.r > 0) I.r--;
   I.slot = 0; I.wheel -= Math.sign(I.wheel);
   return out;
 }
@@ -2186,25 +2412,21 @@ function inputPoll(I) {
 
 
 
-
 const RESULT_TITLE = { time: '90초 완주', hp: '패배 · HP 0', fall: '패배 · 추락', '': '중단' };
 const OPTION_HELP = {
   mode: { practice: '적이 없습니다. 이동, 채취, 운반, 설치, 추락, 공격 방식을 익히는 용도입니다.', slice: '문 4곳에서 적이 정해진 일정으로 나옵니다. 30초부터 고속 적, 60초부터 중장갑 적이 섞입니다. 90초를 버티면 완주입니다.' },
-  startSkill: {
-    spin: '일반(1번) + 회전(2번). 회전은 클릭한 방향에서 시작해 내 주위를 같은 거리(1.2칸)로 시계 방향 한 바퀴 빠르게 휘두릅니다(0.35초). 걸어가면 같이 따라옵니다. 가까이 붙은 적을 걷어 냅니다. 피해 65, 최대 4마리.',
-    pierce: '일반(1번) + 관통(4번). 관통은 좁지만 멀리 가고 줄지어 선 적을 꿰뚫습니다. 피해 75→70→65→60, 최대 4마리, 사거리 10칸.',
-  },
   start: { fixed: '맵 중앙 (9,9)에서 시작합니다.', pick: '전체 맵을 보고 시작할 칸을 클릭합니다.' },
   holeSlow: { '': '끔: 구멍 위의 적이 느려지지 않습니다.', 1: '켬: 구멍 위에 있는 적의 속도가 0.70배가 됩니다(p2-a1을 해 보셨을 때의 설정).' },
 };
 
 const app = {
   ui: 'menu',             // 'menu' | 'pick' | 'playing' | 'ending' | 'paused' | 'result'
-  sel: { mode: 'slice', startSkill: 'spin', holeSlow: '', terrain: false, start: 'fixed' },   // holeSlow: '' 끔 | '1' 켬
+  sel: { mode: 'slice', holeSlow: '', terrain: false, start: 'fixed' },   // holeSlow: '' 끔 | '1' 켬
   cfgOverrides: {}, cfg: makeConfig(),
   state: null, cam: null, layout: null,
   loop: null, input: null, audio: makeAudio(),
-  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], chunks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false },
+  fx: { particles: [], hints: [], ghosts: [], rings: [], texts: [], sparks: [], chunks: [], recoil: new Map(), trails: new Map(), hurtFlash: 0, deathFade: 0, shake: 0, holdHint: 0, holdHintShown: false,
+    chips: [], landing: [], reserveHint: 0, reserveHintShown: false, craftFlash: 0 },   // chips = 날아가는 파편 조각, landing = 아직 내려앉지 않은 더미(표시 전용)
   shakeOn: true, dmgNumOn: true,
   vw: 1280, vh: 720, dpr: 1,
   lastT: null, animT: 0, endAt: 0, debug: false, hover: null,
@@ -2232,7 +2454,7 @@ function relayout() {
 function currentPresetObj(startCx, startCy) {
   const s = app.sel;
   return makePreset({
-    mode: s.mode, startSkill: s.startSkill, holeSlow: !!s.holeSlow, terrain: !!s.terrain,
+    mode: s.mode, holeSlow: !!s.holeSlow, terrain: !!s.terrain,
     startCx: startCx == null ? null : startCx, startCy: startCy == null ? null : startCy,
   });
 }
@@ -2240,6 +2462,7 @@ function resetFx() {
   const fx = app.fx;
   fx.particles.length = 0; fx.hints.length = 0; fx.ghosts.length = 0; fx.rings.length = 0; fx.texts.length = 0; fx.sparks.length = 0; fx.chunks.length = 0; fx.recoil.clear(); fx.trails.clear();
   fx.hurtFlash = 0; fx.deathFade = 0; fx.shake = 0; fx.holdHint = 0; fx.holdHintShown = false;
+  fx.chips.length = 0; fx.landing.length = 0; fx.reserveHint = 0; fx.reserveHintShown = false; fx.craftFlash = 0;
 }
 function beginRun(startCx, startCy) {
   app.cfg = makeConfig(app.cfgOverrides);
@@ -2449,12 +2672,14 @@ function shatter(ev, r, n, stop) {
 function onSimEvents(events) {
   const fx = app.fx, A = app.audio, c = app.cfg;
   const stopOf = (ms) => Math.min(80, Math.max(0, ms)) / 1000;      // 정지 표현은 0~80ms 범위
+  let lastStop = 0;                 // 방금 처리한 명중의 정지 표현 길이(일반 발판은 그만큼 박혀 있다가 깨진다)
   for (const ev of events) {
     switch (ev.type) {
       case 'fire': sfxThrow(A, ev.mode); break;
       case 'hit': case 'kill': {
         const kill = ev.type === 'kill', multi = kill && ev.chain >= 2, heavy = ev.enemy === 'heavy', col = ENEMY_COLOR[ev.enemy];
         const stop = stopOf(kill ? (multi ? c.hitStopMultiMs : c.hitStopMs) : c.hitStopHitMs);
+        lastStop = stop;
         const r = heavy ? c.heavyRadius : (ev.enemy === 'fast' ? c.fastRadius : c.enemyRadius);
         // 닿은 자리: 발판 위치에서 적 쪽으로 발판 반경만큼(발판과 적의 겉이 만나는 곳). 적 중심보다 멀어지지 않게 한다
         const ox = ev.x - ev.hx, oy = ev.y - ev.hy, od = Math.hypot(ox, oy), reach = Math.max(0, od - r);
@@ -2485,9 +2710,42 @@ function onSimEvents(events) {
         }
         break;
       }
-      case 'miss': case 'projEnd':      // 끝난 자리의 작은 조각. 회전이 맵 밖에서 끝났으면 그리지 않는다
-        if (inMap(c, ev.x, ev.y)) burst(ev.x, ev.y, ev.type === 'miss' ? 4 : 3, '#a9c0d8', 1.8, 0.085, 0.20, 0);
+      case 'break': {                   // 발판은 비행이 끝난 자리에서 한 번 깨지고, 그 조각이 파편 더미가 놓일 자리로 흩어진다(표시 전용. 더미는 이미 그 칸에 있다)
+        const delay = ev.mode === 'normal' && ev.hit ? lastStop : 0, fly = 0.20, g = app.state.grid, used = new Map();
+        for (const sp of ev.spots) {
+          const i = sp.cy * g.w + sp.cx;
+          let base = 0;
+          if (sp.fate === 'pile') {
+            const later = ev.spots.filter((q) => q.fate === 'pile' && q.cx === sp.cx && q.cy === sp.cy).reduce((a, q) => a + q.n, 0);
+            base = Math.max(0, app.state.piles[i] - later) + (used.get(i) || 0);   // 이번에 생기기 전의 더미 크기 + 이번에 먼저 놓인 수
+            used.set(i, (used.get(i) || 0) + sp.n);
+            fx.landing.push({ i, n: sp.n, left: delay + fly });
+          }
+          for (let j = 0; j < sp.n; j++) {
+            const to = sp.fate === 'pile' ? pileSlot(sp.cx, sp.cy, base + j) : { x: sp.x + (j - 1) * 0.10, y: sp.y + (j % 2) * 0.08 };
+            fx.chips.push({ x0: ev.x, y0: ev.y, x1: to.x, y1: to.y, age: -delay, life: fly, fate: sp.fate, rot: j * 1.3 });
+          }
+        }
+        lastStop = 0;
         break;
+      }
+      case 'absorb': {                  // 주운 파편이 플레이어에게 빨려 온다(표시 전용. 지갑에는 이미 들어왔다)
+        const g = app.state.grid, i = ev.cy * g.w + ev.cx;
+        let wait = 0;
+        for (const ld of fx.landing) if (ld.i === i) wait = Math.max(wait, ld.left);
+        for (let j = 0; j < Math.min(9, ev.n); j++) {
+          const from = pileSlot(ev.cx, ev.cy, j);
+          fx.chips.push({ x0: from.x, y0: from.y, toPlayer: true, age: -wait - j * 0.012, life: 0.16, fate: 'take', rot: j * 1.3 });
+        }
+        break;
+      }
+      case 'craft':                     // 예비 발판 1장 완성
+        sfxSwitch(A); fx.craftFlash = 1; addHint('crafted');
+        if (!fx.reserveHintShown) { fx.reserveHintShown = true; fx.reserveHint = 4.0; }   // 처음 만들었을 때 한 번: Q와 F 안내
+        break;
+      case 'reserveLoad': sfxHarvest(A); break;
+      case 'pileLost': addHint('pileLost'); break;
+      case 'capBlocked': addHint('capBlocked'); break;
       case 'harvestDone':
         sfxHarvest(A);
         if (!fx.holdHintShown) { fx.holdHintShown = true; fx.holdHint = 3.2; }        // 발판을 처음 들었을 때 한 번
@@ -2521,7 +2779,7 @@ function updateFx(dt) {
     q.age += dt; q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.92; q.vy *= 0.92;
     if (q.age >= q.life) fx.particles.splice(i, 1);
   }
-  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts, fx.sparks]) {
+  for (const list of [fx.hints, fx.ghosts, fx.rings, fx.texts, fx.sparks, fx.chips]) {
     for (let i = list.length - 1; i >= 0; i--) { list[i].age += dt; if (list[i].age >= list[i].life) list.splice(i, 1); }
   }
   for (const [id, rc] of fx.recoil) { rc.age += dt; if (rc.age >= rc.life) fx.recoil.delete(id); }
@@ -2538,7 +2796,8 @@ function updateFx(dt) {
   }
   fx.hurtFlash = Math.max(0, fx.hurtFlash - dt / 0.35);
   fx.shake = Math.max(0, fx.shake - dt / 0.12);
-  fx.holdHint = Math.max(0, fx.holdHint - dt);
+  fx.holdHint = Math.max(0, fx.holdHint - dt); fx.reserveHint = Math.max(0, fx.reserveHint - dt); fx.craftFlash = Math.max(0, fx.craftFlash - dt / 0.6);
+  for (let i = fx.landing.length - 1; i >= 0; i--) { fx.landing[i].left -= dt; if (fx.landing[i].left <= 0) fx.landing.splice(i, 1); }
   if (fx.deathFade > 0) fx.deathFade = Math.max(0, fx.deathFade - dt / 0.5);
 }
 
@@ -2555,7 +2814,7 @@ function advance(frameDt) {
   const n = consumeFrame(app.loop, frameDt);
   for (let i = 0; i < n; i++) {
     const raw = inputPoll(I), w = cursorWorld();
-    const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
+    const events = step(st, { mx: raw.mx, my: raw.my, cx: w.x, cy: w.y, e: raw.e, q: raw.q, f: raw.f, lmb: raw.lmb, rmb: raw.rmb, uiBlock: false, slot: raw.slot, wheel: raw.wheel });
     onSimEvents(events);
     trackTrails(st);
     if (st.tick % 30 === 0 || st.over) {
@@ -2577,7 +2836,7 @@ function advance(frameDt) {
 // ---------- 그리기 ----------
 function debugLines() {
   const st = app.state, p = st.player, h = st.hand, c = app.cfg, f = app.frames;
-  const cnt = { FLOOR: 0, HELD: 0, IN_FLIGHT: 0, SPENT: 0 };
+  const cnt = { FLOOR: 0, HELD: 0, IN_FLIGHT: 0, RESERVE: 0, SPENT: 0 }, sh = st.stats.shards;
   for (const t of st.tiles) cnt[t.state]++;
   const inv = checkInvariants(st);
   return [
@@ -2587,7 +2846,8 @@ function debugLines() {
     'mode ' + st.mode + ' · hand ' + h.state + (h.tileId >= 0 ? ' #' + h.tileId : '') + ' · fire ready ' + Math.max(0, st.fireReadyAt - st.time).toFixed(2) + 's',
     'cursor (' + st.cursorX.toFixed(2) + ', ' + st.cursorY.toFixed(2) + ') cell (' + Math.floor(st.cursorX) + ',' + Math.floor(st.cursorY) + ')',
     'enemies ' + st.enemies.length + '/' + c.enemyCap + ' · proj ' + st.projectiles.length + ' · spawn ' + st.spawnIdx + '/' + st.schedule.length,
-    'tiles FLOOR ' + cnt.FLOOR + ' + HELD ' + cnt.HELD + ' + FLIGHT ' + cnt.IN_FLIGHT + ' + SPENT ' + cnt.SPENT + ' = ' + st.initialTiles + ' · ' + (inv.length ? 'VIOLATION ' + inv[0] : 'invariants OK'),
+    'tiles FLOOR ' + cnt.FLOOR + ' + HELD ' + cnt.HELD + ' + FLIGHT ' + cnt.IN_FLIGHT + ' + RESERVE ' + cnt.RESERVE + ' + SPENT ' + cnt.SPENT + ' = ' + st.initialTiles + ' + crafted ' + sh.crafted + ' · ' + (inv.length ? 'VIOLATION ' + inv[0] : 'invariants OK'),
+    'shards made ' + sh.made + ' = lost ' + (sh.lostHole + sh.lostOut + sh.lostHarvest) + ' + crafted ' + sh.craftSpent + ' + wallet ' + st.wallet + ' + ground ' + groundShards(st) + ' · cap blocks ' + sh.capBlocks,
     'speed ' + c.playerSpeed + ' · enemy ' + c.enemySpeedPct + '% · reach ' + c.harvestRange + ' · harvest ' + c.harvestTime + 's · fire ' + c.fireInterval + 's · proj ' + c.projSpeed + ' · grace ' + c.fallGrace + 's',
   ];
 }
@@ -2604,7 +2864,7 @@ function renderFrame() {
   app.cam = cam;
   drawWorld(c, st, cam, alpha, app.fx, app.animT);
   if (app.ui === 'pick') drawStartPick(c, st, cam, app.hover, app.animT);
-  else drawHud(c, st, cam, app.layout, app.fx, app.animT, { floor: floorCount(st), muted: app.audio.muted, shakeOn: app.shakeOn, holdHint: app.fx.holdHint, debugLines: app.debug ? debugLines() : null });
+  else drawHud(c, st, cam, app.layout, app.fx, app.animT, { floor: floorCount(st), muted: app.audio.muted, shakeOn: app.shakeOn, holdHint: app.fx.holdHint, reserveHint: app.fx.reserveHint, craftFlash: app.fx.craftFlash, debugLines: app.debug ? debugLines() : null });
 }
 function appFrame(ts) {
   window.requestAnimationFrame(appFrame);
@@ -2642,7 +2902,6 @@ function readParams() {
 function applyParams(pm) {
   const s = app.sel;
   if (pm.mode === 'slice' || pm.mode === 'practice') s.mode = pm.mode;
-  if (pm.skill === 'spin' || pm.skill === 'pierce') s.startSkill = pm.skill;
   if (pm.holeSlow === '1') s.holeSlow = '1';
   if (pm.terrain === '1') s.terrain = true;          // 자체 QA 전용(메뉴에 없음)
   if (pm.shake === '0') app.shakeOn = false;
@@ -2663,7 +2922,7 @@ function boot() {
   ctx2d = canvasEl.getContext('2d');
   for (const id of ['menu', 'pause', 'result', 'btnStart', 'btnResume', 'btnPauseRestart', 'btnPauseEnd', 'btnPauseMenu',
     'btnCopy', 'btnAgain', 'btnMenu', 'resultTitle', 'resultSub', 'summary', 'copyMsg', 'holeSlowRow', 'buildTag', 'chkShake', 'chkDmg']) dom[id] = document.getElementById(id);
-  dom.buildTag.textContent = 'P2-A 조정 빌드 · ' + BUILD_ID;
+  dom.buildTag.textContent = 'P2-B 빌드 · ' + BUILD_ID;
   app.input = createInput(canvasEl, { onKey: onKeyGlobal, onMouseDown: onMouseDownGlobal, onBlur: pauseRun });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseRun(); });
   window.addEventListener('resize', resizeStage);
@@ -2685,6 +2944,20 @@ function boot() {
     spawn(type, x, y) { const e = makeEnemy(app.state, type, x, y, 0, true); app.state.enemies.push(e); return e.id; },
     // 자체 QA 전용: 효과음 하나를 소리 없이 계산해 크기(최댓값, 처음 0.25초의 평균 크기)를 잰다. 귀로 듣는 확인을 대신하지 않는다.
     measureSfx,
+    // 자체 QA 전용(시연 장면의 시작 상태): 칸을 처음부터 구멍이었던 것처럼 만든다. 서 있는 칸에는 쓰지 않는다.
+    carve(cx, cy) {
+      const st = app.state, g = st.grid, i = cy * g.w + cx, id = g.tile[i];
+      if (id < 0 || st.piles[i] > 0) return false;
+      g.tile[i] = -1; g.holeSince[i] = -1; st.tiles[id].state = 'SPENT'; st.carved = (st.carved || 0) + 1;
+      return true;
+    },
+    // 자체 QA 전용: 맵 구석의 발판 하나를 예비 발판으로 옮긴다(새로 만들지 않으므로 두 장부가 그대로 맞는다). 탈출 시연의 시작 상태용.
+    stock(cx, cy) {
+      const st = app.state, g = st.grid, i = cy * g.w + cx, id = g.tile[i];
+      if (id < 0 || st.piles[i] > 0 || st.reserve.length >= st.cfg.reserveCap) return false;
+      g.tile[i] = -1; g.holeSince[i] = -1; st.tiles[id].state = 'RESERVE'; st.tiles[id].cx = -1; st.tiles[id].cy = -1; st.reserve.push(id);
+      return true;
+    },
   };
   window.requestAnimationFrame(appFrame);
 }

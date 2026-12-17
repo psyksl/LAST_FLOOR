@@ -1,6 +1,7 @@
 // 한 틱 진행. DOM·Canvas에 접근하지 않는다. 같은 입력열이면 항상 같은 결과.
 // 입력: { mx, my (-1|0|1), cx, cy (커서 월드 좌표), e, lmb, rmb (이번 틱에 눌림), uiBlock,
-//         slot (이번 틱에 누른 공격 슬롯 번호 1~5, 없으면 0), wheel (휠: +1 다음, -1 이전, 없으면 0) }
+//         slot (이번 틱에 누른 공격 슬롯 번호 1~5, 없으면 0), wheel (휠: +1 다음, -1 이전, 없으면 0),
+//         q (예비 발판 장전), f (예비 발판 직접 설치) }
 import { HOLE, inBounds, isFloor, cellOf } from './grid.js';
 import {
   harvestBlockReason, inForwardGuard, moveDir, smartCandidate,
@@ -24,7 +25,7 @@ export function cancelPending(state) {
 
 function resetHand(h) {
   h.state = 'empty'; h.tileId = -1; h.cx = -1; h.cy = -1; h.auto = false;
-  h.fireBufferAt = -99;
+  h.fireBufferAt = -99; h.fromReserve = false;
 }
 
 // ---------- 공격 방식 전환 (즉시. 채취 중이든 들고 있든 된다. 날아가는 발판에는 영향 없음) ----------
@@ -32,7 +33,8 @@ function switchMode(state, inp) {
   let next = state.mode;
   if (inp.slot >= 1 && inp.slot <= 5) {
     const m = SLOT_MODES[inp.slot];
-    if (!m) { emit(state, 'hint', { reason: 'slotNone' }); return; }
+    // 회전(2번)은 P2에서 얻을 방법이 없으므로 3·5번과 같은 빈 칸이다(V5-21)
+    if (!m || (m === 'spin' && !state.owned.spin)) { emit(state, 'hint', { reason: 'slotNone' }); return; }
     if (!state.owned[m]) { emit(state, 'hint', { reason: 'slotLocked' }); return; }
     next = m;
   } else if (inp.wheel) {
@@ -178,6 +180,13 @@ function completeHarvest(state) {
     return;
   }
   g.tile[i] = HOLE; g.holeSince[i] = state.time;
+  if (state.piles[i] > 0) {
+    // 더미가 놓인 칸을 뜯으면 더미도 사라진다(채취 손실)
+    const sh = state.stats.shards, n = state.piles[i];
+    sh.lostHarvest += n; sh.harvestLossCells.push({ cx, cy, n });
+    state.piles[i] = 0; state.capMark[i] = 0;
+    emit(state, 'pileLost', { cx, cy, n });
+  }
   tile.state = 'HELD'; tile.lastTick = state.tick;
   tile.originCx = cx; tile.originCy = cy; tile.harvestedAt = state.time;
   h.state = 'held';
@@ -207,6 +216,7 @@ function tryPlace(state) {
   g.tile[i] = tile.id; g.holeSince[i] = -1;
   tile.state = 'FLOOR'; tile.cx = cx; tile.cy = cy; tile.lastTick = state.tick;
   state.stats.places++;
+  if (h.fromReserve) state.stats.shards.usedPlace++;
   if (cx === tile.originCx && cy === tile.originCy && state.time - tile.harvestedAt <= 1.5) state.stats.undoneHarvests++;
   resetHand(h);
   emit(state, 'place', { cx, cy });
@@ -239,6 +249,7 @@ function fire(state) {
     pr.dx = -dy; pr.dy = dx;        // 나아가는 방향(시계 방향 접선). 표시와 타격 방향에 쓴다
   }
   state.projectiles.push(pr);
+  if (h.fromReserve) state.stats.shards.usedFire++;
   resetHand(h);
   state.fireReadyAt = state.time + spec.interval;   // 대기 타이머는 하나. 방금 쏜 방식의 대기 시간이 적용된다
   state.stats.shots++; state.stats.byMode[mode].shots++;
@@ -279,14 +290,115 @@ function tryHarvestManual(state) {
   startHarvest(state, cx, cy, false);
 }
 
+// ---------- 예비 발판 (P2_PLAN 5.2) ----------
+// Q: 빈손이고 채취 중이 아닐 때 예비 1장이 손으로 온다. 그 틱에는 쏘거나 설치할 수 없다(발판 한 틱 1회 전이).
+function tryLoadReserve(state) {
+  const h = state.hand, sh = state.stats.shards;
+  const reason = h.state === 'held' ? 'alreadyHeld' : (h.state === 'harvesting' ? 'harvesting' : (state.reserve.length === 0 ? 'noReserve' : ''));
+  if (reason !== '') { bump(sh.loadFails, reason); emit(state, 'hint', { reason: reason === 'alreadyHeld' ? 'alreadyHeld' : 'load_' + reason }); return; }
+  const tile = state.tiles[state.reserve.shift()];
+  tile.state = 'HELD'; tile.lastTick = state.tick;
+  h.state = 'held'; h.tileId = tile.id; h.cx = -1; h.cy = -1; h.auto = false; h.fireBufferAt = -99; h.fromReserve = true;
+  state.capMark.fill(0);
+  sh.loads++;
+  emit(state, 'reserveLoad', {});
+}
+// F: 커서가 가리킨 구멍에 예비 1장을 바로 놓는다. 조건은 우클릭 설치와 같다. 손에 든 발판과 무관하다.
+function tryPlaceReserve(state) {
+  const g = state.grid, sh = state.stats.shards;
+  const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
+  const pv = state.placePreview;
+  const reason = state.reserve.length === 0 ? 'noReserve' : placeBlockReason(state, cx, cy, shownTol(state, pv && pv.ok ? pv : null, cx, cy));
+  if (reason !== '') { bump(sh.fPlaceFails, reason); emit(state, 'placeFail', { cx, cy, reason, reserve: true }); return; }
+  const tile = state.tiles[state.reserve.shift()], i = cy * g.w + cx;
+  g.tile[i] = tile.id; g.holeSince[i] = -1;
+  tile.state = 'FLOOR'; tile.cx = cx; tile.cy = cy; tile.lastTick = state.tick;
+  state.capMark.fill(0);
+  sh.fPlaces++; sh.usedPlace++;
+  emit(state, 'place', { cx, cy, reserve: true });
+}
+
+// ---------- 파편 (P2_PLAN 5.2, 5.3) ----------
+// 발판의 비행이 끝난 자리에서 한 번 깨진다. 끝난 지점과 그 좌우(진행 방향의 수직)에 묶음으로 떨어지고,
+// 정상 바닥이면 그 칸의 더미에 더해지며 구멍·맵 밖·비활성 칸이면 사라진다. 무작위는 없다.
+function breakTile(state, pr) {
+  const cfg = state.cfg, g = state.grid, sh = state.stats.shards;
+  const nb = cfg.shardBundles, base = Math.floor(cfg.shardsPerTile / nb), extra = cfg.shardsPerTile - base * nb;
+  const spots = [];
+  for (let k = 0; k < nb; k++) {
+    const n = base + (k < extra ? 1 : 0);
+    if (n <= 0) continue;
+    // k = 0 끝난 지점, 1 왼쪽, 2 오른쪽, 3 왼쪽 두 칸째 …
+    const side = k === 0 ? 0 : (k % 2 ? -1 : 1) * Math.ceil(k / 2) * cfg.shardSpread;
+    const x = pr.x - pr.dy * side, y = pr.y + pr.dx * side, cx = cellOf(x), cy = cellOf(y);
+    let fate = 'pile';
+    if (!inBounds(g, cx, cy) || g.inactive[cy * g.w + cx]) { fate = 'out'; sh.lostOut += n; }
+    else if (g.tile[cy * g.w + cx] === HOLE) { fate = 'hole'; sh.lostHole += n; }
+    else state.piles[cy * g.w + cx] += n;
+    sh.made += n;
+    spots.push({ x, y, cx, cy, n, fate });
+  }
+  sh.broken++;
+  emit(state, 'break', { x: pr.x, y: pr.y, dx: pr.dx, dy: pr.dy, mode: pr.mode, hit: pr.hitIds.length > 0, spots });
+}
+// 지갑이 받을 수 있는 양: 예비에 남은 자리만큼 만들고도 제작비에 1개 모자란 데까지(예비가 가득이면 26개).
+function walletRoom(state) {
+  const cfg = state.cfg;
+  return (cfg.reserveCap - state.reserve.length + 1) * cfg.craftCost - 1 - state.wallet;
+}
+// 흡수: 플레이어 중심이 정상 바닥 칸 위에 있을 때만. 반경 안의 더미를 가까운 것부터(같으면 행·열 순서) 그 틱에 가져온다.
+// 그다음 제작: 지갑이 제작비 이상이고 예비에 자리가 있으면 한 틱에 1장.
+function updateShards(state) {
+  const p = state.player, g = state.grid, cfg = state.cfg, sh = state.stats.shards;
+  if (p.status === 'alive' && !p.danger && isFloor(g, cellOf(p.x), cellOf(p.y))) {
+    const R = cfg.absorbRadius, near = [];
+    const x0 = Math.max(0, cellOf(p.x - R)), x1 = Math.min(g.w - 1, cellOf(p.x + R));
+    const y0 = Math.max(0, cellOf(p.y - R)), y1 = Math.min(g.h - 1, cellOf(p.y + R));
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        if (state.piles[cy * g.w + cx] === 0) continue;
+        const d = Math.hypot(cx + 0.5 - p.x, cy + 0.5 - p.y);
+        if (d <= R + EPS) near.push({ cx, cy, d });
+      }
+    }
+    near.sort((a, b) => a.d - b.d || a.cy - b.cy || a.cx - b.cx);
+    for (const c of near) {
+      const i = c.cy * g.w + c.cx, take = Math.min(state.piles[i], Math.max(0, walletRoom(state)));
+      if (take > 0) {
+        state.piles[i] -= take; state.wallet += take; sh.picked += take;
+        emit(state, 'absorb', { cx: c.cx, cy: c.cy, n: take });
+      }
+      if (state.piles[i] === 0) state.capMark[i] = 0;
+      else if (!state.capMark[i]) {
+        // 상한에 막혀 남은 더미. 막힌 상태가 되는 순간에 한 번만 센다(사건 수와 파편 수를 따로. 점검 항목 Q-B1)
+        state.capMark[i] = 1; sh.capBlocks++; sh.capBlockedShards += state.piles[i];
+        emit(state, 'capBlocked', { cx: c.cx, cy: c.cy, n: state.piles[i] });
+      }
+    }
+  }
+  if (state.wallet >= cfg.craftCost && state.reserve.length < cfg.reserveCap && cfg.craftCost > 0) {
+    const id = state.tiles.length;
+    state.tiles.push({ id, state: 'RESERVE', cx: -1, cy: -1, lastTick: state.tick, originCx: -1, originCy: -1, harvestedAt: -99 });
+    state.reserve.push(id);
+    state.wallet -= cfg.craftCost; sh.craftSpent += cfg.craftCost; sh.crafted++;
+    if (sh.firstCraftAt < 0) sh.firstCraftAt = state.time;
+    emit(state, 'craft', { reserve: state.reserve.length });
+  }
+}
+
 function handleActions(state, inp) {
   const h = state.hand, cfg = state.cfg;
   const blocked = !!inp.uiBlock;
   const pressE = !blocked && !!inp.e, pressL = !blocked && !!inp.lmb, pressR = !blocked && !!inp.rmb;
+  const pressQ = !blocked && !!inp.q, pressF = !blocked && !!inp.f;
   // 0. 채취 완료 (FLOOR→HELD). 같은 틱에는 발사·설치하지 않는다.
   if (h.state === 'harvesting' && state.time - h.t0 >= cfg.harvestTime - EPS) completeHarvest(state);
   // 1. 설치
   if (pressR) tryPlace(state);
+  // 1b. 예비 설치(F). 우클릭과 같은 틱이면 우클릭만 처리한다(한 틱에 설치 1건)
+  else if (pressF) tryPlaceReserve(state);
+  // 1c. 예비 장전(Q). 좌클릭보다 먼저 처리한다(같은 틱의 좌클릭은 선입력으로 남아 다음 틱에 발사된다)
+  if (pressQ) tryLoadReserve(state);
   // 2. 공격
   if (pressL) {
     if (h.state === 'held') {
@@ -418,6 +530,7 @@ function updateProjectiles(state, dt) {
         else emit(state, 'projEnd', { x: pr.x, y: pr.y, mode: pr.mode });
       }
     }
+    breakTile(state, pr);
     tile.state = 'SPENT'; tile.lastTick = state.tick;
     list.splice(k, 1);
   }
@@ -533,7 +646,9 @@ function updateCandidate(state) {
   if (h.state === 'empty') {
     const c = smartCandidate(state, state.cursorX, state.cursorY);
     if (c) state.candidate = { cx: c.cx, cy: c.cy, auto: true };
-  } else if (h.state === 'held') {
+  }
+  // 설치 미리보기: 손의 발판(우클릭)과 예비 발판(F)이 같은 판정을 쓴다. 예비가 있으면 빈손이어도 표시한다
+  if (h.state === 'held' || state.reserve.length > 0) {
     const cx = cellOf(state.cursorX), cy = cellOf(state.cursorY);
     if (inBounds(state.grid, cx, cy) && state.grid.tile[cy * state.grid.w + cx] === HOLE) {
       const reason = placeBlockReason(state, cx, cy);
@@ -545,7 +660,7 @@ function updateCandidate(state) {
 // 고갈 상태 기록(P1에서는 패배 처리하지 않는다).
 function isExhausted(state) {
   const h = state.hand, p = state.player, g = state.grid;
-  if (h.state !== 'empty' || state.projectiles.length > 0) return false;
+  if (h.state !== 'empty' || state.projectiles.length > 0 || state.reserve.length > 0) return false;
   const x0 = Math.max(0, cellOf(p.x) - 3), x1 = Math.min(g.w - 1, cellOf(p.x) + 3);
   const y0 = Math.max(0, cellOf(p.y) - 3), y1 = Math.min(g.h - 1, cellOf(p.y) + 3);
   const lx = p.lastSafeCx, ly = p.lastSafeCy;
@@ -585,6 +700,7 @@ export function step(state, inp) {
   }
   if (!state.over && p.status === 'alive') handleActions(state, inp);
   updateProjectiles(state, dt);
+  if (!state.over) updateShards(state);
   if (!state.over && state.preset.mode === 'slice') updateSpawns(state);
   if (!state.over) updateEnemies(state, dt);
   updateCandidate(state);

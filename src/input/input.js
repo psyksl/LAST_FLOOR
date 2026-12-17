@@ -3,6 +3,8 @@
 export const KEYMAP = {
   moveUp: ['KeyW', 'ArrowUp'], moveDown: ['KeyS', 'ArrowDown'], moveLeft: ['KeyA', 'ArrowLeft'], moveRight: ['KeyD', 'ArrowRight'],
   harvest: ['KeyE'],                                   // 정밀 채취(커서 칸)
+  reserveLoad: ['KeyQ'],                               // 예비 발판을 손에 든다
+  reservePlace: ['KeyF'],                              // 예비 발판을 커서가 가리킨 구멍에 바로 놓는다(F1 측정 표시와는 다른 기능)
   slot1: ['Digit1', 'Numpad1'], slot2: ['Digit2', 'Numpad2'], slot3: ['Digit3', 'Numpad3'], slot4: ['Digit4', 'Numpad4'], slot5: ['Digit5', 'Numpad5'],
   pause: ['Escape', 'KeyP'], mute: ['KeyM'], debug: ['F1'], restart: ['KeyR'], confirm: ['Enter', 'NumpadEnter'],
   fire: ['Mouse0'],                                    // 빈손: 자동 채취 / 보유: 발사
@@ -14,7 +16,7 @@ for (const fn in KEYMAP) for (const code of KEYMAP[fn]) FN_OF[code] = fn;
 const MOVE = { moveUp: [0, -1], moveDown: [0, 1], moveLeft: [-1, 0], moveRight: [1, 0] };
 
 export function createInput(target, handlers) {
-  const I = { down: {}, e: 0, l: 0, r: 0, slot: 0, wheel: 0, mx: 0, my: 0, hasMouse: false, travel: 0, enabled: false };
+  const I = { down: {}, e: 0, q: 0, f: 0, l: 0, r: 0, slot: 0, wheel: 0, mx: 0, my: 0, hasMouse: false, travel: 0, enabled: false };
   const W = { acc: 0, last: -1e9, ignoreUntil: -1e9 };      // 휠 누적(작은 값용)
   window.addEventListener('keydown', (ev) => {
     const fn = FN_OF[ev.code];
@@ -25,6 +27,8 @@ export function createInput(target, handlers) {
     if (!I.enabled) return;
     if (fn in MOVE) I.down[ev.code] = MOVE[fn];
     else if (fn === 'harvest') I.e = Math.min(2, I.e + 1);
+    else if (fn === 'reserveLoad') I.q = Math.min(2, I.q + 1);
+    else if (fn === 'reservePlace') I.f = Math.min(2, I.f + 1);
     else if (fn.slice(0, 4) === 'slot') I.slot = Number(fn.slice(4));
   });
   window.addEventListener('keyup', (ev) => { delete I.down[ev.code]; });
@@ -66,13 +70,13 @@ export function createInput(target, handlers) {
   return I;
 }
 // 눌린 키와 대기 중인 입력을 모두 비운다(일시정지, 포커스 이탈, 재시작).
-export function inputClear(I) { I.down = {}; I.e = 0; I.l = 0; I.r = 0; I.slot = 0; I.wheel = 0; }
+export function inputClear(I) { I.down = {}; I.e = 0; I.q = 0; I.f = 0; I.l = 0; I.r = 0; I.slot = 0; I.wheel = 0; }
 // 한 틱 분량의 입력을 꺼낸다.
 export function inputPoll(I) {
   let mx = 0, my = 0;
   for (const code in I.down) { mx += I.down[code][0]; my += I.down[code][1]; }
-  const out = { mx: Math.sign(mx), my: Math.sign(my), e: I.e > 0, lmb: I.l > 0, rmb: I.r > 0, slot: I.slot, wheel: Math.sign(I.wheel) };
-  if (I.e > 0) I.e--; if (I.l > 0) I.l--; if (I.r > 0) I.r--;
+  const out = { mx: Math.sign(mx), my: Math.sign(my), e: I.e > 0, q: I.q > 0, f: I.f > 0, lmb: I.l > 0, rmb: I.r > 0, slot: I.slot, wheel: Math.sign(I.wheel) };
+  if (I.e > 0) I.e--; if (I.q > 0) I.q--; if (I.f > 0) I.f--; if (I.l > 0) I.l--; if (I.r > 0) I.r--;
   I.slot = 0; I.wheel -= Math.sign(I.wheel);
   return out;
 }

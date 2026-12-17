@@ -150,7 +150,7 @@ test('P1-T13 스폰 일정: 같은 시드면 같고, 플레이 내용과 무관�
   }
   assert.notDeepEqual(buildSpawnSchedule(makeConfig({ seed: 7 })).map((s) => s.door), a.map((s) => s.door));
   // 서로 다르게 플레이해도 스폰 시각과 문이 같다
-  const s1 = createState(cfg, makePreset({ startSkill: 'spin' })), s2 = createState(cfg, makePreset({ startSkill: 'pierce' }));
+  const s1 = createState(cfg, makePreset({ spin: true })), s2 = createState(cfg, makePreset({}));
   const log1 = [], log2 = [];
   for (let i = 0; i < 1200; i++) {
     for (const e of step(s1, inp({ mx: 1, cx: 3, cy: 3, lmb: i % 9 === 0, slot: i % 50 === 0 ? 2 : 0 }))) if (e.type === 'spawn') log1.push([s1.tick, e.door, e.enemy]);

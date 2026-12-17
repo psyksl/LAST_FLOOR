@@ -53,7 +53,7 @@ function snap(page) {
       mode: st.mode, owned: Object.assign({}, st.owned), hints: a.fx.hints.map((h) => h.text), shakeOn: a.shakeOn,
       audio: { calls: Object.assign({}, a.audio.calls), played: a.audio.played },
       proj: st.projectiles.length, stats: JSON.parse(JSON.stringify(st.stats)),
-      preset: { mode: st.preset.mode, startSkill: st.preset.startSkill, holeSlow: st.preset.holeSlow, terrain: st.preset.terrain }, cursor: [st.cursorX, st.cursorY], candidate: st.candidate, violations: a.invariantViolations.slice(),
+      preset: { mode: st.preset.mode, holeSlow: st.preset.holeSlow, terrain: st.preset.terrain }, reserve: st.reserve.length, wallet: st.wallet, cursor: [st.cursorX, st.cursorY], candidate: st.candidate, violations: a.invariantViolations.slice(),
       cam: a.cam ? { scale: a.cam.scale, ox: a.cam.ox, oy: a.cam.oy } : null, muted: a.audio.muted, debug: a.debug,
     };
   });

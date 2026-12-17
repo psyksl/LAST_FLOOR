@@ -53,6 +53,9 @@ export function emptyStats() {
     // 회전이 끝난 이유(hits 네 번째 명중, time 한 바퀴 끝, fall 회전 중 추락). p2-a3부터 맵 밖으로 나가도 끝나지 않는다
     spinEnds: { hits: 0, time: 0, fall: 0 },
     spawnedByType: { normal: 0, fast: 0, heavy: 0 }, killsByType: { normal: 0, fast: 0, heavy: 0 },
+    // P2-B 파편 장부와 예비 발판 기록(P2_PLAN 5.3). made = lostHole + lostOut + lostHarvest + craftSpent + 지갑 + 바닥 더미
+    shards: { broken: 0, made: 0, lostHole: 0, lostOut: 0, lostHarvest: 0, harvestLossCells: [], picked: 0, craftSpent: 0, crafted: 0, firstCraftAt: -1,
+      capBlocks: 0, capBlockedShards: 0, loads: 0, loadFails: {}, fPlaces: 0, fPlaceFails: {}, usedFire: 0, usedPlace: 0 },
   };
 }
 
@@ -82,11 +85,14 @@ export function createState(cfg, preset) {
     hand: {
       state: 'empty',            // 'empty' | 'harvesting' | 'held'
       tileId: -1, cx: -1, cy: -1, t0: 0, auto: false,
-      fireBufferAt: -99,
+      fireBufferAt: -99, fromReserve: false,
     },
-    // 공격 방식: 일반은 항상 있고, 시작할 때 회전과 관통 중 하나를 더 가진다(P2_PLAN 4.2)
+    // 공격 방식: 일반(1번)과 관통(4번)을 처음부터 가진다. 회전(2번)은 P3 재검토 항목이라 시험 전용 설정으로만 켜진다(V5-21)
     mode: 'normal',
-    owned: { normal: true, spin: preset.startSkill === 'spin', pierce: preset.startSkill === 'pierce' },
+    owned: { normal: true, spin: preset.spin === true, pierce: true },
+    // 예비 발판(발판 ID, 먼저 만든 것부터 쓴다)과 파편. piles = 칸별 바닥 더미, capMark = 상한에 막힌 더미 표시(중복 집계 방지)
+    reserve: [], wallet: 0,
+    piles: new Uint16Array(cfg.mapW * cfg.mapH), capMark: new Uint8Array(cfg.mapW * cfg.mapH),
     fireReadyAt: 0, lastLaunchAt: -1,
     cursorX: scx + 1.5, cursorY: scy + 0.5,
     candidate: null, placePreview: null,

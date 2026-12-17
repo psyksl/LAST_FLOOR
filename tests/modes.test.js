@@ -17,39 +17,43 @@ test('승인 수치표(P2_PLAN 4.2, 변경 V5-19)가 설정과 같다: 일반 11
   assert.deepEqual(SLOT_MODES, [null, 'normal', 'spin', null, 'pierce', null], '슬롯 1 일반, 2 회전, 4 관통. 3·5는 없는 칸');
 });
 
-test('시작: 일반 + 고른 방식 하나. 숫자 키는 가진 방식으로만 바뀌고, 잠긴 번호와 없는 칸은 알림만 뜬다', () => {
-  const s = mk({ startSkill: 'spin' });
-  assert.equal(s.mode, 'normal'); assert.deepEqual(s.owned, { normal: true, spin: true, pierce: false });
-  let ev = run(s, 1, { slot: 2 });
-  assert.equal(s.mode, 'spin'); assert.deepEqual(types(ev), ['modeSwitch']);
-  ev = run(s, 1, { slot: 2 });
-  assert.deepEqual(types(ev), [], '같은 방식을 다시 누르면 아무 일도 없다');
+test('시작(V5-21): 일반 1번과 관통 4번을 처음부터 가진다. 2·3·5번은 빈 칸이라 알림만 뜨고 바뀌지 않는다', () => {
+  const s = mk({});
+  assert.equal(s.mode, 'normal'); assert.deepEqual(s.owned, { normal: true, spin: false, pierce: true });
+  let ev = run(s, 1, { slot: 4 });
+  assert.equal(s.mode, 'pierce'); assert.deepEqual(types(ev), ['modeSwitch']);
   ev = run(s, 1, { slot: 4 });
-  assert.equal(s.mode, 'spin'); assert.ok(ev.length === 1 && ev[0].type === 'hint' && ev[0].reason === 'slotLocked');
-  for (const slot of [3, 5]) {
+  assert.deepEqual(types(ev), [], '같은 방식을 다시 누르면 아무 일도 없다');
+  for (const slot of [2, 3, 5]) {
     ev = run(s, 1, { slot });
-    assert.equal(s.mode, 'spin'); assert.ok(ev.length === 1 && ev[0].type === 'hint' && ev[0].reason === 'slotNone');
+    assert.equal(s.mode, 'pierce'); assert.ok(ev.length === 1 && ev[0].type === 'hint' && ev[0].reason === 'slotNone', slot + '번은 빈 칸');
   }
   run(s, 1, { slot: 1 });
   assert.equal(s.mode, 'normal'); assert.equal(s.stats.modeSwitches, 2);
-  const p = mk({ startSkill: 'pierce' });
-  assert.deepEqual(p.owned, { normal: true, spin: false, pierce: true });
-  run(p, 1, { slot: 2 }); assert.equal(p.mode, 'normal');
-  run(p, 1, { slot: 4 }); assert.equal(p.mode, 'pierce');
+  // 회전은 숫자 키·휠·기본 설정 어느 쪽으로도 고를 수 없다. 아무리 눌러도 회전 발판은 나가지 않는다
+  const u = mk({}); place(u, 5.5, 5.5);
+  for (let i = 0; i < 40; i++) { run(u, 1, { slot: 2 }); run(u, 1, { wheel: i % 2 ? 1 : -1 }); assert.notEqual(u.mode, 'spin'); }
+  give(u); run(u, 1, { slot: 2 }); run(u, 1, { cx: 9.5, cy: 5.5, lmb: true });
+  assert.equal(u.projectiles[0].mode, 'normal'); assert.equal(u.stats.byMode.spin.shots, 0);
+  // 보존된 회전(시험 전용 설정)은 그대로 동작한다
+  const t = mk({ spin: true });
+  assert.deepEqual(t.owned, { normal: true, spin: true, pierce: true });
+  run(t, 1, { slot: 2 }); assert.equal(t.mode, 'spin');
 });
 
 test('휠은 가진 방식만 돈다(잠긴 번호는 건너뛴다)', () => {
-  const s = mk({ startSkill: 'pierce' });
+  const s = mk({});
   const seq = [];
   for (const w of [1, 1, 1, -1, -1]) { run(s, 1, { wheel: w }); seq.push(s.mode); }
   assert.deepEqual(seq, ['pierce', 'normal', 'pierce', 'normal', 'pierce']);
-  const t = mk({ startSkill: 'spin' });
-  run(t, 1, { wheel: -1 }); assert.equal(t.mode, 'spin');
+  const t = mk({ spin: true });   // 시험 전용: 회전까지 가지면 일반 → 회전 → 관통 순서
+  run(t, 1, { wheel: 1 }); assert.equal(t.mode, 'spin');
+  run(t, 1, { wheel: 1 }); assert.equal(t.mode, 'pierce');
   run(t, 1, { wheel: 1 }); assert.equal(t.mode, 'normal');
 });
 
 test('전환은 채취 중에도 보유 중에도 즉시 되고, 전환한 틱의 발사부터 새 방식이다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 5.5, 5.5);
+  const s = mk({ spin: true }); place(s, 5.5, 5.5);
   run(s, 1, { cx: 12.5, cy: 5.5 });
   run(s, 1, { cx: 12.5, cy: 5.5, lmb: true });
   assert.equal(s.hand.state, 'harvesting');
@@ -62,7 +66,7 @@ test('전환은 채취 중에도 보유 중에도 즉시 되고, 전환한 틱�
 });
 
 test('날아가는 발판은 나중의 방식 전환에 영향받지 않는다(발사 순간의 값이 기록된다)', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 3.5, 5.5);
+  const s = mk({ spin: true }); place(s, 3.5, 5.5);
   const heavy = addEnemy(s, 9.5, 5.5, 'heavy'); still(s);
   give(s); run(s, 1, { cx: 9.5, cy: 5.5, lmb: true });
   run(s, 1, { slot: 2 });
@@ -76,7 +80,7 @@ test('날아가는 발판은 나중의 방식 전환에 영향받지 않는다(�
 
 test('발사 후 대기는 타이머 하나: 방금 쏜 방식의 대기가 적용되고 방식을 바꿔도 줄지 않는다', () => {
   for (const [first, slotFirst, wait] of [['spin', 2, 27], ['normal', 1, 18]]) {
-    const s = mk({ startSkill: 'spin' }); place(s, 5.5, 5.5);
+    const s = mk({ spin: true }); place(s, 5.5, 5.5);
     give(s); run(s, 1, { cx: 9.5, cy: 5.5, lmb: true, slot: slotFirst });
     assert.equal(s.stats.byMode[first].shots, 1);
     const t0 = s.tick;
@@ -92,7 +96,7 @@ test('발사 후 대기는 타이머 하나: 방금 쏜 방식의 대기가 적�
 });
 
 test('관통: 맞은 순서대로 75 → 70 → 65 → 60, 다섯 번째는 맞지 않는다', () => {
-  const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
+  const s = mk({}); place(s, 3.5, 5.5);
   const es = [9.5, 6.5, 8.5, 5.5, 7.5].map((x) => addEnemy(s, x, 5.5, 'heavy')); still(s);   // 목록 순서와 거리 순서를 다르게
   shoot(s, 14, 5.5, 4);
   const byX = es.slice().sort((a, b) => a.x - b.x).map((e) => e.hp);
@@ -101,14 +105,14 @@ test('관통: 맞은 순서대로 75 → 70 → 65 → 60, 다섯 번째는 맞�
 });
 
 test('일반은 첫 적에 맞는 즉시 끝난다(뒤의 적은 맞지 않는다)', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 3.5, 5.5);
+  const s = mk({ spin: true }); place(s, 3.5, 5.5);
   const a = addEnemy(s, 6.5, 5.5, 'heavy'), b = addEnemy(s, 6.9, 5.5, 'heavy'); still(s);
   shoot(s, 12, 5.5, 1);
   assert.equal(a.hp, 140); assert.equal(b.hp, 250); assert.equal(spent(s), 1);
 });
 
 test('한 틱에 같은 거리로 닿은 적은 ID가 작은 쪽이 먼저다', () => {
-  const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
+  const s = mk({}); place(s, 3.5, 5.5);
   const a = addEnemy(s, 6.5, 5.5, 'heavy'), b = addEnemy(s, 6.5, 5.5, 'heavy'); still(s);
   assert.ok(a.id < b.id);
   shoot(s, 12, 5.5, 4);
@@ -116,7 +120,7 @@ test('한 틱에 같은 거리로 닿은 적은 ID가 작은 쪽이 먼저다', 
 });
 
 test('전이 계약: 관통이 한 틱에 여러 적을 맞혀도 발판은 비행 상태로 남고, 끝날 때 한 번만 소모된다', () => {
-  const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
+  const s = mk({}); place(s, 3.5, 5.5);
   addEnemy(s, 6.0, 5.5, 'heavy'); addEnemy(s, 6.05, 5.6, 'heavy'); addEnemy(s, 6.1, 5.4, 'heavy'); still(s);
   give(s); run(s, 1, { cx: 12, cy: 5.5, lmb: true, slot: 4 });
   const id = s.projectiles[0].tileId;
@@ -133,7 +137,7 @@ test('전이 계약: 관통이 한 틱에 여러 적을 맞혀도 발판은 비�
 
 test('사거리: 일반 9칸, 관통 10칸에서 끝나고 맞힌 적이 없으면 빗나감 1회', () => {
   for (const [slot, range, skill] of [[1, 9, 'spin'], [4, 10, 'pierce']]) {
-    const s = mk({ startSkill: skill }); place(s, 2.5, 10.5);
+    const s = mk({ spin: skill === 'spin' }); place(s, 2.5, 10.5);
     const ev = shoot(s, 18, 10.5, slot);
     const m = ev.find((e) => e.type === 'miss');
     assert.ok(m && Math.abs(m.x - (2.5 + range)) < 1e-6, slot + ': ' + JSON.stringify(m));
@@ -142,7 +146,7 @@ test('사거리: 일반 9칸, 관통 10칸에서 끝나고 맞힌 적이 없으�
 });
 
 test('한 발로 여러 마리를 잡으면 처치는 적마다 한 번, 다중 처치로 기록된다', () => {
-  const s = mk({ startSkill: 'pierce' }); place(s, 3.5, 5.5);
+  const s = mk({}); place(s, 3.5, 5.5);
   [5.5, 6.5, 7.5].forEach((x) => addEnemy(s, x, 5.5, 'fast')); still(s);
   const ev = shoot(s, 12, 5.5, 4);
   const kills = ev.filter((e) => e.type === 'kill');

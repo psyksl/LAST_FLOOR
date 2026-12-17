@@ -20,7 +20,7 @@ function fireSpin(s, tx, ty) { give(s); s.fireReadyAt = 0; return run(s, 1, { cx
 function at(px, py, a0, k) { const o = spinOffset(ORB, a0, k); return { x: px + o.x, y: py + o.y }; }
 // (10.5, 10.5)에 서서 오른쪽으로 회전 한 장을 쏘고 끝날 때까지 진행. 적 하나를 (dist, ang) 자리에 세워 둔다.
 function oneTarget(type, dist, ang) {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const e = addEnemy(s, 10.5 + Math.cos(ang) * dist, 10.5 + Math.sin(ang) * dist, type); still(s);
   shoot(s, 14, 10.5, 2);
   return e.hp < e.maxHp;
@@ -39,7 +39,7 @@ test('궤적 값: 21틱(0.35초)에 360도, 반경 1.2칸 고정, 화면에서 �
 });
 
 test('서 있을 때: 발사한 틱에는 시작 자리(커서 방향 1.2칸)에 있고, 다음 틱부터 틱마다 원을 따라간다. 21틱 뒤 한 바퀴를 돌고 끝난다(빗나감 1, 발판 1장)', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const before = floorCount(s);
   const ev0 = fireSpin(s, 14, 10.5);
   assert.equal(ev0.find((e) => e.type === 'fire').mode, 'spin');
@@ -62,7 +62,7 @@ test('서 있을 때: 발사한 틱에는 시작 자리(커서 방향 1.2칸)에
 });
 
 test('움직일 때: 회전의 중심이 플레이어를 따라온다(직선 이동, 도중 방향 전환, 멈춤)', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 8.5, 12.5);
+  const s = mk({ spin: true }); place(s, 8.5, 12.5);
   fireSpin(s, 8.5, 9);                       // 위쪽으로 시작
   const q = s.projectiles[0], a0 = -Math.PI / 2;
   for (let k = 1; k <= T - 1; k++) {
@@ -74,7 +74,7 @@ test('움직일 때: 회전의 중심이 플레이어를 따라온다(직선 이
 });
 
 test('발사 뒤에는 조준을 옮기거나 방식을 바꿔도 궤적과 값이 바뀌지 않는다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const e = addEnemy(s, 10.5, 11.7, 'heavy'); still(s);       // 아래쪽 1.2칸(4분의 1바퀴 자리)
   fireSpin(s, 14, 10.5);
   const q = s.projectiles[0];
@@ -90,7 +90,7 @@ test('발사 뒤에는 조준을 옮기거나 방식을 바꿔도 궤적과 값�
 });
 
 test('한 장으로 최대 4마리, 모두 65. 맞는 순서는 경로에서 닿는 순서이고 다섯 번째 적은 맞지 않는다. 네 번째에서 끝나고 발판은 한 번만 소모된다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const ks = [14, 3, 18, 6, 10];             // 목록 순서와 경로 순서를 다르게
   const es = ks.map((k) => { const w = at(10.5, 10.5, 0, k); return addEnemy(s, w.x, w.y, 'normal'); }); still(s);
   const before = floorCount(s);
@@ -109,7 +109,7 @@ test('한 장으로 최대 4마리, 모두 65. 맞는 순서는 경로에서 닿
 });
 
 test('같은 적은 한 발에 한 번만 맞는다(발판이 여러 틱 동안 겹쳐 지나가도). 맞히고 한 바퀴를 마친 것은 빗나감이 아니다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const e = addEnemy(s, 11.0, 10.5, 'heavy'); still(s);       // 시작 자리에서 0.7칸: 처음과 끝의 여러 틱 동안 닿아 있다
   const ev = shoot(s, 14, 10.5, 2);
   assert.equal(e.hp, 185); assert.equal(s.stats.hits, 1);
@@ -118,7 +118,7 @@ test('같은 적은 한 발에 한 번만 맞는다(발판이 여러 틱 동안 
 });
 
 test('경로에서 같은 순간에 닿는 적은 ID가 작은 쪽이 먼저다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const w = at(10.5, 10.5, 0, 10);
   const a = addEnemy(s, w.x, w.y, 'heavy'), b = addEnemy(s, w.x, w.y, 'heavy'); still(s);
   const ev = shoot(s, 14, 10.5, 2);
@@ -127,7 +127,7 @@ test('경로에서 같은 순간에 닿는 적은 ID가 작은 쪽이 먼저다'
 });
 
 test('전이 계약: 시작 자리에 겹친 적도 발사한 틱에는 맞지 않고 다음 틱에 맞는다. 한 틱에 여럿을 맞혀도 비행 상태로 남는다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const es = [addEnemy(s, 11.7, 10.5, 'heavy'), addEnemy(s, 11.75, 10.6, 'heavy'), addEnemy(s, 11.8, 10.4, 'heavy')]; still(s);
   const ev0 = fireSpin(s, 14, 10.5);
   assert.equal(ev0.filter((e) => e.type === 'hit').length, 0, '발사한 틱');
@@ -147,7 +147,7 @@ test('실제로 발판이 지나간 자리만 맞는다: 적 400개 위치를 �
     let minD = Infinity;
     for (let k = 0; k <= T; k += 0.005) { const w = at(10.5, 10.5, a0, k); minD = Math.min(minD, Math.hypot(w.x - ex, w.y - ey)); }
     if (Math.abs(minD - hitR) < 0.004) { skipped++; continue; }           // 경계에 거의 걸친 위치는 대조에서 뺀다
-    const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+    const s = mk({ spin: true }); place(s, 10.5, 10.5);
     const e = addEnemy(s, ex, ey, 'normal'); still(s);
     shoot(s, 10.5 + Math.cos(a0) * 3, 10.5 + Math.sin(a0) * 3, 2);
     const got = e.hp < 100;
@@ -158,7 +158,7 @@ test('실제로 발판이 지나간 자리만 맞는다: 적 400개 위치를 �
 });
 
 test('범위 전체 동시 피해가 아니다: 발판이 지나가야 맞는다. 반대쪽 적은 반 바퀴 뒤에야 맞고, 닿는 띠의 바깥과 안쪽의 적은 맞지 않는다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   const opp = addEnemy(s, 9.3, 10.5, 'heavy'); still(s);       // 시작 방향의 반대쪽 1.2칸
   fireSpin(s, 14, 10.5);
   run(s, 4, {}); assert.equal(opp.hp, 250, '4틱 뒤(발판은 아직 오른쪽 아래)');
@@ -179,13 +179,13 @@ test('접촉 거리의 적은 8방향 모두 맞는다: 서 있는 표적(일반
     for (const d of [1.0, 1.5, 2.0]) assert.ok(oneTarget('normal', d, ang), '일반 ' + d + '칸 ' + ang.toFixed(2));
     // 2칸 밖에서 제 속도로 다가오는 적(플레이어는 서 있다)
     for (const type of ['normal', 'fast', 'heavy']) {
-      const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+      const s = mk({ spin: true }); place(s, 10.5, 10.5);
       const e = addEnemy(s, 10.5 + Math.cos(ang) * 2.0, 10.5 + Math.sin(ang) * 2.0, type);
       shoot(s, 14, 10.5, 2);
       assert.ok(e.hp < e.maxHp, '다가오는 ' + type + ' ' + ang.toFixed(2));
     }
     // ang 방향으로 달리는 플레이어를 1.0칸 뒤에서 고속 적이 쫓는다. 커서는 달리는 방향
-    const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+    const s = mk({ spin: true }); place(s, 10.5, 10.5);
     const mv = { mx: Math.round(Math.cos(ang)), my: Math.round(Math.sin(ang)) };
     const e = addEnemy(s, 10.5 - Math.cos(ang) * 1.0, 10.5 - Math.sin(ang) * 1.0, 'fast');
     run(s, 6, mv);
@@ -197,7 +197,7 @@ test('접촉 거리의 적은 8방향 모두 맞는다: 서 있는 표적(일반
 });
 
 test('종류별 발수와 다중 처치: 고속(HP 60)은 한 번에, 일반(HP 100)은 두 번에 처치. 한 장으로 고속 셋을 잡으면 다중 처치로 기록된다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   [4, 9, 14].forEach((k) => { const w = at(10.5, 10.5, 0, k); addEnemy(s, w.x, w.y, 'fast'); });
   const nm = addEnemy(s, at(10.5, 10.5, 0, 18).x, at(10.5, 10.5, 0, 18).y, 'normal'); still(s);
   const ev = shoot(s, 14, 10.5, 2);
@@ -209,7 +209,7 @@ test('종류별 발수와 다중 처치: 고속(HP 60)은 한 번에, 일반(HP 
 });
 
 test('맵 경계: 맵 밖으로 나가도 끝나지 않고 한 바퀴를 돈다. 밖에 있는 동안은 맞히지 않고, 다시 들어오는 자리에서 맞힌다. 맵 밖의 적은 회전에 맞지 않는다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 1.0, 10.0);
+  const s = mk({ spin: true }); place(s, 1.0, 10.0);
   // 오른쪽에서 시작해 아래 → 왼쪽(서쪽 벽 밖) → 위로 돈다. 발판 중심은 9~12틱째에 맵 밖(x < 0)에 있다.
   const back = addEnemy(s, 0.4, 8.96, 'heavy');     // 다시 들어온 뒤의 궤적(14틱째 자리). 밖에 있는 동안에도 발판과 겹치는 거리다
   const outside = addEnemy(s, -0.5, 10.0, 'heavy'); // 서쪽 문(-0.5, 10)에서 들어오는 중인 적(맵 밖). 발판이 바로 위를 지나간다
@@ -232,7 +232,7 @@ test('맵 경계: 맵 밖으로 나가도 끝나지 않고 한 바퀴를 돈다.
   // 일반·관통의 기존 규칙은 그대로다: 직선 발판은 문으로 들어오는 중인 적을 맞힌다
   shoot(s, -3, 10.0, 1); assert.equal(outside.hp, 250 - 110, '일반 공격은 기존대로 맞힌다');
   // 구석에서 벽 쪽으로 쏴도(시작 자리가 맵 밖) 바로 끝나지 않고, 맵 안쪽을 지나갈 때 맞힌다
-  const c = mk({ startSkill: 'spin' }); place(c, 0.3, 0.3);
+  const c = mk({ spin: true }); place(c, 0.3, 0.3);
   const inner = addEnemy(c, 1.15, 1.15, 'normal'); still(c);
   fireSpin(c, -3, -3);
   assert.ok(!inMap(CFG, c.projectiles[0].x, c.projectiles[0].y), '시작 자리가 맵 밖');
@@ -243,7 +243,7 @@ test('맵 경계: 맵 밖으로 나가도 끝나지 않고 한 바퀴를 돈다.
 
 test('조준 표시와 실제 궤적이 같다: 서서 쏘면 미리보기의 점들이 틱마다의 발판 위치와 일치하고, 맵 밖 표시도 같다(맵 한가운데, 벽 옆, 구석)', () => {
   for (const [px, py, tx, ty] of [[10.5, 10.5, 13, 12], [0.8, 17.4, 0.8, 12], [19.5, 0.6, 15, 0.6]]) {
-    const s = mk({ startSkill: 'spin' }); place(s, px, py);
+    const s = mk({ spin: true }); place(s, px, py);
     const d = Math.hypot(tx - px, ty - py), pv = spinPreviewPath(CFG, px, py, (tx - px) / d, (ty - py) / d);
     assert.equal(pv.length, T * ORBIT_SUB + 1);
     fireSpin(s, tx, ty);
@@ -262,7 +262,7 @@ test('조준 표시와 실제 궤적이 같다: 서서 쏘면 미리보기의 �
 });
 
 test('구멍은 회전에 영향을 주지 않는다: 구멍 위를 지나도 궤적이 같고, 구멍 위의 적도 맞는다', () => {
-  const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5);
+  const s = mk({ spin: true }); place(s, 10.5, 10.5);
   for (const [cx, cy] of [[11, 10], [11, 11], [10, 11], [9, 10], [9, 9], [11, 9]]) carve(s, cx, cy);
   const e = addEnemy(s, 10.5, 11.7, 'normal'); still(s);       // (10,11)은 구멍
   fireSpin(s, 14, 10.5);
@@ -274,7 +274,7 @@ test('구멍은 회전에 영향을 주지 않는다: 구멍 위를 지나도 �
 test('회전 중에 추락이 확정되면 회전만 끝나고 발판은 소모된다. 복귀한 뒤에 이어서 맞히지 않는다. 직선으로 날던 발판은 그대로 날아가 맞는다', () => {
   // hole = false는 대조용: 같은 입력에서 구멍이 없으면 회전이 뒤쪽 궤적의 적을 맞힌다
   const play = (hole) => {
-    const s = mk({ startSkill: 'spin' }, { fallDamagePct: 1 }); place(s, 10.5, 10.5);
+    const s = mk({ spin: true }, { fallDamagePct: 1 }); place(s, 10.5, 10.5);
     if (hole) carve(s, 11, 10);
     const late = addEnemy(s, 12.8, 9.8, 'heavy');        // 오른쪽으로 걸어간 뒤 회전의 마지막 구간이 지나가는 자리
     const far = addEnemy(s, 10.5, 2.5, 'heavy'); still(s);
@@ -304,7 +304,7 @@ test('회전 중에 추락이 확정되면 회전만 끝나고 발판은 소모�
 });
 
 test('추락 유예 중에 바닥으로 돌아오면 회전은 끊기지 않는다', () => {
-  const s = mk({ startSkill: 'spin' }, { fallGrace: 0.30 }); place(s, 10.5, 10.5);   // 유예를 길게 잡은 시험용 수치(돌아올 틈을 넉넉히)
+  const s = mk({ spin: true }, { fallGrace: 0.30 }); place(s, 10.5, 10.5);   // 유예를 길게 잡은 시험용 수치(돌아올 틈을 넉넉히)
   carve(s, 11, 10);
   fireSpin(s, 14, 10.5);
   let danger = false;
@@ -317,7 +317,7 @@ test('추락 유예 중에 바닥으로 돌아오면 회전은 끊기지 않는�
 test('결정론: 같은 시드와 같은 입력이면 회전을 섞어 쓴 90초 런의 결과가 완전히 같다. 매 틱 불변식을 지킨다', () => {
   const play = () => {
     const rng = makeRng(777);
-    const s = createState(makeConfig({ seed: 5150, playerMaxHp: 100000, fallDamagePct: 0.02 }), makePreset({ mode: 'slice', startSkill: 'spin' }));
+    const s = createState(makeConfig({ seed: 5150, playerMaxHp: 100000, fallDamagePct: 0.02 }), makePreset({ mode: 'slice', spin: true }));
     let mv = [0, 0];
     for (let i = 0; i < 5400 && !s.over; i++) {
       if (rng() < 0.04) mv = [Math.floor(rng() * 3) - 1, Math.floor(rng() * 3) - 1];
@@ -335,7 +335,7 @@ test('결정론: 같은 시드와 같은 입력이면 회전을 섞어 쓴 90초
 });
 
 test('넉백·무적·자동 발사가 없다: 회전에 맞고 살아남은 적은 맞지 않았을 때와 똑같이 움직이고, 플레이어가 받는 접촉 피해도 같다. 클릭하지 않으면 조준만으로는 나가지 않는다', () => {
-  const setup = () => { const s = mk({ startSkill: 'spin' }); place(s, 10.5, 10.5); const e = addEnemy(s, 12.0, 10.5, 'heavy'); return { s, e }; };
+  const setup = () => { const s = mk({ spin: true }); place(s, 10.5, 10.5); const e = addEnemy(s, 12.0, 10.5, 'heavy'); return { s, e }; };
   const A = setup(), B = setup();
   fireSpin(A.s, 14, 10.5);                                             // A: 회전을 쏜다(다음 틱에 중장갑이 맞는다)
   give(B.s); B.s.fireReadyAt = 0; run(B.s, 1, { cx: 14, cy: 10.5, slot: 2 });   // B: 같은 조준, 클릭 없음
